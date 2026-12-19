@@ -11,6 +11,7 @@ pub struct WhisperServer {
     child: Child,
     addr: SocketAddr,
     language: String,
+    prompt: String,
 }
 
 /// Finds `whisper-server.exe` under `models/whisper` (the release zip nests it in `Release/`).
@@ -24,7 +25,7 @@ fn free_port() -> std::io::Result<u16> {
 }
 
 impl WhisperServer {
-    pub fn start(exe: &Path, model: &Path, language: &str, use_gpu: bool) -> Result<Self, String> {
+    pub fn start(exe: &Path, model: &Path, language: &str, prompt: &str, use_gpu: bool) -> Result<Self, String> {
         if !model.is_file() {
             return Err(format!("speech model not found: {}", model.display()));
         }
@@ -38,7 +39,7 @@ impl WhisperServer {
         hide(&mut cmd);
         let child = cmd.spawn().map_err(|e| format!("could not start whisper-server: {e}"))?;
         let addr: SocketAddr = ([127, 0, 0, 1], port).into();
-        let mut server = Self { child, addr, language: language.to_string() };
+        let mut server = Self { child, addr, language: language.to_string(), prompt: prompt.to_string() };
         // Wait until it accepts connections (model load takes ~0.5–2 s).
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
@@ -68,6 +69,10 @@ impl WhisperServer {
         field(&mut body, "response_format", "json");
         field(&mut body, "temperature", "0");
         field(&mut body, "language", &self.language);
+        if !self.prompt.is_empty() {
+            // a few example sentences steer spelling and script (Roman Hinglish instead of random languages)
+            field(&mut body, "prompt", &self.prompt);
+        }
         let _ = write!(
             body,
             "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\nContent-Type: audio/wav\r\n\r\n"

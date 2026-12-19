@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { kairo, type Phase, type SessionState, type Settings, type Status } from "./lib/kairo";
+import { kairo, type Phase, type SessionState, type Settings, type Status, type UsageBar } from "./lib/kairo";
 import { applyEvent, type Item, type LogLine } from "./lib/thread";
 import SessionView from "./views/SessionView";
 import ActivityView from "./views/ActivityView";
@@ -23,6 +23,10 @@ export default function App() {
   const [items, setItems] = useState<Item[]>([]);
   const [logs, setLogs] = useState<LogLine[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [asks, setAsks] = useState<{ id: number; kind: string; say: string }[]>([]);
+  const [mic, setMic] = useState({ live: false, muted: false });
+  const [terminal, setTerminal] = useState("");
+  const [usage, setUsage] = useState<UsageBar[] | null>(null);
 
   useEffect(() => {
     kairo.status().then(
@@ -39,7 +43,11 @@ export default function App() {
       switch (e.type) {
         case "session":
           setSession(e.state);
-          if (e.state === "off") setLevel(0);
+          if (e.state === "off") {
+            setLevel(0);
+            setAsks([]);
+          }
+          if (e.state === "on") kairo.status().then(setStatus, () => {});
           break;
         case "status":
           setPhase(e.phase);
@@ -47,6 +55,24 @@ export default function App() {
           break;
         case "level":
           setLevel(e.value);
+          break;
+        case "ask":
+          setAsks((a) => [...a, { id: e.id, kind: e.kind, say: e.say }]);
+          break;
+        case "ask_done":
+          setAsks((a) => a.filter((x) => x.id !== e.id));
+          break;
+        case "mic":
+          setMic({ live: e.live, muted: e.muted });
+          break;
+        case "terminal":
+          setTerminal(e.text);
+          break;
+        case "usage":
+          setUsage(e.bars);
+          break;
+        case "settings":
+          setStatus((st) => (st ? { ...st, settings: e.settings } : st));
           break;
         case "log":
           setLogs((l) => [...l.slice(-499), { id: ++logId, at: new Date(), level: e.level, text: e.text }]);
@@ -106,13 +132,21 @@ export default function App() {
               mode={mode}
               shortcut={status?.shortcut ?? ""}
               modelsOk={status?.models_ok ?? true}
-              onToggle={() => kairo.toggle()}
+              standard={status?.standard ?? mode === "standard"}
+              asks={asks}
+              mic={mic}
+              terminal={terminal}
+              usage={usage}
+              onMic={() => kairo.mic()}
+              onEnd={() => kairo.end()}
               onSend={send}
               onClear={() => setItems([])}
             />
           )}
           {view === "activity" && <ActivityView logs={logs} onClear={() => setLogs([])} />}
-          {view === "settings" && status && <SettingsView settings={status.settings} session={session} onChange={saveSettings} />}
+          {view === "settings" && status && (
+            <SettingsView settings={status.settings} session={session} adminHelper={status.admin_helper} diaryEntries={status.diary_entries} onChange={saveSettings} />
+          )}
         </section>
 
         <footer className="statusbar">

@@ -7,6 +7,10 @@ $clips = @{
   'open_notepad'       = 'Open Notepad.'
   'open_chrome_search' = 'Open Chrome and search for cats.'
   'question'           = 'What is two plus two? Answer in one word.'
+  'notepad_kholo'      = 'Notepad kholo.'
+  'hinglish_two'       = 'Chrome kholo, aur volume thoda kam karo.'
+  'kairo_stop'         = 'Kairo stop.'
+  'silence'            = ' '
 }
 foreach ($name in $clips.Keys) {
   $t = New-Object System.Speech.Synthesis.SpeechSynthesizer

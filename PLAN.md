@@ -149,20 +149,70 @@ Measured on this laptop (recorded clips): Whisper GPU ≈ 0.1 s per partial; "Op
 of a 2.3 s sentence; "Open Notepad" opened at +1.3 s from speech start, no model call; brain cold start ≈ 11–12 s
 (hidden by pre-warming); warm brain turn ≈ 2–3 s, ≈ 5–6 s when it calls an MCP tool.
 
-### Phase 3 — Local MCPs + rules/skills
-- [ ] `mcp-laptop` tools: mouse (move/click/scroll/drag), keyboard (type/hotkey), apps (open/close/focus/list),
-      windows (list/focus/min/max/snap), files (read/list/write inside allowed folders only), volume/mute,
-      clipboard, `screen_state`, `elements` (numbered clickables), `press <n>`
-- [ ] Port from old laptop-control (read only): `SendInput` helpers, kill-switch hotkey, rate limit
-      (`crates/agent/src/screen.rs`), UI Automation walker (`ui.rs`), numbered marks (`marks.rs`)
-- [ ] Screen state: WinEvent hooks (foreground, focus, name change) + UIA → short timestamped log, rotating
-- [ ] Browser: Playwright MCP `--extension` (Playwright MCP Bridge) against the open Chrome/Brave; fallback to a
-      Chromium with `--remote-debugging-port`; page snapshot → compact text cards
-- [ ] AGENTS.md + skills final: local MCPs first, numbered-element flow, memory files
-- [ ] Commit `phase 3`
+### Phase 3 — Real actions, agy wrapper, safety, diary
 
-**Test:** MCP protocol tests per tool (dry-run mode for input tools); `cargo test`; manual: "open Chrome",
-"press 5", "what's on screen", "read this page" on a logged-in tab; check the screen log stays short.
+`[x]` built and tested for real · `[~]` built, not (fully) tested for real (reason in the note)
+**A. Phase 2 bugs (from the owner's test)**
+- [x] Apps "opened" but no window appeared / stayed behind: find the cause; launch the exact exe in the owner's
+      session, outside Kairo's job object, then bring the window to the front
+- [x] Verify every action before saying "done" (window exists and is in front, volume really changed, …)
+- [x] Hinglish: no random language detection; Hinglish (Roman) = multilingual model + English decoding + Hinglish
+      prompt; Hindi = `hi`; English = base.en
+- [x] Speed (15–35 s replies): local router + diary for common commands (no model), fewer brain round trips
+- [x] "Access is denied" on first Start-Process: find and fix the cause
+- [x] `/usage` and other slash commands work (through the interactive agy wrapper, C)
+
+**B. Real actions (`kairo-mcp-laptop`, local stdio, shared with the app as a library)**
+- [x] Apps: index from Start-menu shortcuts (resolved to the exact exe) + registry App Paths + Store apps; open /
+      close / focus; launched in the owner's own session so drives and OneDrive work
+- [x] Windows: list, focus, close, minimise, maximise, restore
+- [~] Mouse and keyboard (SendInput, ported from laptop-control) with kill switch and rate limit — *built + unit tests; not driven live this phase*
+- [~] System: volume (Core Audio), Wi-Fi and Bluetooth radios, brightness, battery and RAM — *volume tested live; brightness / Wi-Fi / Bluetooth not toggled in tests*
+- [~] Files: read / list / search anywhere; fast index (NTFS MFT via USN enumeration when elevated, parallel
+      directory walk otherwise); edits and deletes only through the rules in D — *walk index tested; MFT path needs the admin helper (not installed)*
+- [~] Screen state: WinEvent focus/foreground hooks → short timestamped log; UI Automation element list of the
+      front window, numbered, "press 5" — *focus log tested; numbered elements / "press 5" not tested live*
+- [~] Browser: Playwright MCP `--extension` against the open Chrome/Brave; CDP fallback; page → text cards — *configured; not tested live this phase*
+- [~] Coding tasks: open a terminal in the folder and run Claude Code or Antigravity CLI with the prompt; report
+      when it finishes; default tool in Settings — *built; not run for real*
+- [x] AGENTS.md + skills: local MCPs first; folder MCP configs list local servers only
+
+**C. Standard mode = Kairo's wrapper around the interactive Antigravity CLI**
+- [x] agy runs interactive in a hidden real terminal (ConPTY); show/hide it in the UI
+- [~] Live voice (`/voice live`) in that terminal; both sides' text mirrored into the Kairo chat — *terminal + mirror of typed turns tested; live voice not tested (no mic tests without the owner)*
+- [~] Mic button: start (mic on); click again = mute/unmute (F6); red square = end (F7); mute state read back
+      from the CLI so a manual F6 keeps the button in sync; same buttons in Fast mode — *built; F6/F7 not tested (needs the live mic)*
+- [x] Slash commands: list read from the CLI's own help, searchable palette on "/", runs in the terminal
+- [x] CLI screens turned into UI (usage → bars), JSON if the CLI offers it, else parsed text, else raw text;
+      full-screen views are read then closed with Esc automatically; Refresh button
+- [x] Every command run once for real and the UI built from the real output (no guessed formats)
+- [x] Helium, effort low by default
+
+**D. Permissions and safety**
+- [~] Admin helper (highest-privilege scheduled task + named pipe): auto-yes only for allow-listed winget IDs /
+      verified signatures; anything else is described, asked, and run by the helper after the owner's Yes
+      (button or "yes / go ahead / haan"). Installing it needs one UAC prompt the owner approves — *built + unit tests; install needs the owner's UAC (Settings button)*
+- [x] Delete: off by default (Settings); says what and how many, asks; a confirmed folder joins the delete allow
+      list; Recycle Bin by default, "permanently" deletes in Rust
+- [x] Delete / install confirmation popups still need the owner's Yes
+- [x] Emergency stop word stops everything at once; undo log of recent actions ("wapas karo")
+
+**E. Learning diary (SQLite)**
+- [x] New phrase → brain; when the result is verified and the owner does not say "error", save phrase → exact
+      tool calls; next time run them directly (offline too)
+- [x] "error" → resend the last phrase + the error + screen state to the brain; replace the entry, mark old wrong
+
+**F. Status bubble**
+- [~] Small round always-on-top bubble while Kairo is minimised; live status; hidden from screen capture;
+      click-through; Settings toggle — *built; not checked on screen*
+
+**G. Offline basics**
+- [~] Volume, open app, windows, etc. work offline via local Whisper + local router + diary — *router + diary run with no model (13-123 ms); not tried with the network off*
+
+- [x] Commit `phase 3`
+
+**Test:** `cargo test --workspace`, `npm run check`, MCP protocol tests per tool, e2e clips, and a real run of each
+part on this laptop (results in the Phase 3 report).
 
 ### Phase 4 — Vision + full test + build
 - [ ] `vision`: Ollama client; load model on session start, `keep_alive: 0` on stop

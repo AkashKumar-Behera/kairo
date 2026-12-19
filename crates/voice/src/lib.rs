@@ -70,14 +70,17 @@ impl ModeCell {
 pub struct SttConfig {
     /// File name inside `models/`.
     pub model_file: String,
-    /// Spoken language ("en", "hi", or "auto").
+    /// Whisper's decoding language ("en" or "hi"). Never "auto": auto-detect turns short Hinglish commands into
+    /// Telugu, Portuguese or Korean.
     pub language: String,
+    /// Example sentences that steer spelling (e.g. Roman Hinglish). Empty = none.
+    pub prompt: String,
     pub use_gpu: bool,
 }
 
 impl Default for SttConfig {
     fn default() -> Self {
-        Self { model_file: "ggml-base.en-q5_1.bin".into(), language: "en".into(), use_gpu: true }
+        Self { model_file: "ggml-base.en-q5_1.bin".into(), language: "en".into(), prompt: String::new(), use_gpu: true }
     }
 }
 
@@ -114,7 +117,7 @@ impl VoiceEngine {
     ) -> Result<Self, String> {
         let exe = whisper::find_server(&models_dir)
             .ok_or_else(|| format!("whisper-server not found under {}", models_dir.join("whisper").display()))?;
-        let server = whisper::WhisperServer::start(&exe, &models_dir.join(&stt.model_file), &stt.language, stt.use_gpu)?;
+        let server = whisper::WhisperServer::start(&exe, &models_dir.join(&stt.model_file), &stt.language, &stt.prompt, stt.use_gpu)?;
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel::<Vec<f32>>();
         let capture = audio::start(mic, tx, stop.clone())?;

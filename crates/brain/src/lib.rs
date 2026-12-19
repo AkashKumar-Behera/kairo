@@ -25,12 +25,82 @@ pub struct BrainConfig {
     pub model: String,
     /// Reasoning effort (`agy --effort`).
     pub effort: String,
+    /// Kairo's own agy profile folder (used as USERPROFILE/HOME). agy then loads only this folder's MCP servers,
+    /// not the owner's ~35 global ones, and stays signed in. None = the owner's normal profile.
+    pub home: Option<std::path::PathBuf>,
+    /// Extra environment for agy and the MCP servers it starts (control pipe, stop event, …).
+    pub env: Vec<(String, String)>,
 }
 
 impl Default for BrainConfig {
     fn default() -> Self {
-        Self { cli: "agy".into(), model: "gemini-helium-low".into(), effort: "low".into() }
+        Self { cli: "agy".into(), model: "gemini-helium-low".into(), effort: "low".into(), home: None, env: vec![] }
     }
+}
+
+/// Settings for Kairo's own agy profile: the local MCPs may run without permission prompts (a prompt would block
+/// the hidden terminal), and the Kairo folder is trusted.
+pub fn profile_settings(workspace: &Path) -> Value {
+    json!({
+        "permissions": { "allow": ["mcp(kairo-laptop/*)", "mcp(playwright/*)"] },
+        "trustedWorkspaces": [workspace.to_string_lossy()],
+        "showTips": false,
+        "showFeedbackSurvey": false,
+        "verbosity": "low"
+    })
+}
+
+/// Creates (or refreshes) Kairo's agy profile folder and returns it.
+pub fn prepare_profile(home: &Path, workspace: &Path) -> Result<std::path::PathBuf, String> {
+    let dir = home.join(".gemini").join("antigravity-cli");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("agy profile: {e}"))?;
+    let file = dir.join("settings.json");
+    let mut cur: Value = std::fs::read_to_string(&file).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({}));
+    let want = profile_settings(workspace);
+    for (k, v) in want.as_object().unwrap() {
+        cur[k] = v.clone();
+    }
+    std::fs::write(&file, serde_json::to_string_pretty(&cur).unwrap()).map_err(|e| format!("agy profile: {e}"))?;
+    // A fresh profile makes interactive agy stop at its first-run screens (colour scheme, Terms), so the hidden
+    // terminal never reaches its prompt. Copy the owner's own finished first-run state from their real profile:
+    // Kairo never accepts anything itself, it only reuses what the owner already chose.
+    if let Ok(real) = std::env::var("USERPROFILE") {
+        copy_onboarding(&Path::new(&real).join(".gemini").join("antigravity-cli").join("cache"), &dir.join("cache"));
+    }
+    Ok(home.to_path_buf())
+}
+
+/// Copies `onboarding.json` and `nux_state.json` from `from` to `to`, only when `from` says onboarding is complete.
+pub fn copy_onboarding(from: &Path, to: &Path) -> bool {
+    let done = std::fs::read_to_string(from.join("onboarding.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .is_some_and(|v| v["onboardingComplete"] == json!(true));
+    if !done || from == to {
+        return false;
+    }
+    let _ = std::fs::create_dir_all(to);
+    for f in ["onboarding.json", "nux_state.json"] {
+        if let Ok(b) = std::fs::read(from.join(f)) {
+            let _ = std::fs::write(to.join(f), b);
+        }
+    }
+    true
+}
+
+/// Environment for an agy process using `cfg` (profile folder + Kairo's variables).
+pub fn agy_env(cfg: &BrainConfig, cwd: &Path) -> Vec<(String, String)> {
+    let mut env = vec![("KAIRO_HOME".to_string(), cwd.to_string_lossy().to_string())];
+    if let Some(h) = &cfg.home {
+        let h = h.to_string_lossy().to_string();
+        // the MCP servers agy starts put these back, so what they open sees the owner's real profile
+        env.push(("KAIRO_REAL_USERPROFILE".into(), std::env::var("USERPROFILE").unwrap_or_default()));
+        env.push(("KAIRO_REAL_HOME".into(), std::env::var("HOME").unwrap_or_default()));
+        env.push(("USERPROFILE".into(), h.clone()));
+        env.push(("HOME".into(), h));
+    }
+    env.extend(cfg.env.iter().cloned());
+    env
 }
 
 impl BrainConfig {
@@ -46,11 +116,21 @@ impl BrainConfig {
             &self.model,
             "--effort",
             &self.effort,
-            "--print=",
         ]
         .iter()
         .map(|s| s.to_string())
+        .chain(self.home.is_some().then(|| "--no-server".to_string()))
+        .chain(std::iter::once("--print=".to_string()))
         .collect()
+    }
+
+    /// Arguments for the interactive CLI (the hidden terminal in Standard mode).
+    pub fn interactive_args(&self) -> Vec<String> {
+        let mut a: Vec<String> = ["--model", &self.model, "--effort", &self.effort].iter().map(|s| s.to_string()).collect();
+        if self.home.is_some() {
+            a.push("--no-server".into());
+        }
+        a
     }
 }
 
@@ -134,7 +214,9 @@ impl Brain {
     pub fn start(cfg: &BrainConfig, cwd: &Path, on_event: impl Fn(BrainEvent) + Send + Sync + 'static) -> Result<Self, String> {
         let mut cmd = Command::new(&cfg.cli);
         cmd.args(cfg.warm_args()).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        cmd.env("KAIRO_HOME", cwd);
+        for (k, v) in agy_env(cfg, cwd) {
+            cmd.env(k, v);
+        }
         hide(&mut cmd);
         let mut child = cmd.spawn().map_err(|e| format!("could not start {}: {e}", cfg.cli))?;
         let stdout = child.stdout.take().ok_or("no stdout")?;
@@ -212,6 +294,25 @@ fn hide(cmd: &mut Command) {
 }
 
 #[cfg(test)]
+mod onboarding_tests {
+    use super::*;
+
+    #[test]
+    fn copies_only_finished_onboarding() {
+        let base = std::env::temp_dir().join(format!("kairo-onb-{}", std::process::id()));
+        let (from, to) = (base.join("from"), base.join("to"));
+        std::fs::create_dir_all(&from).unwrap();
+        std::fs::write(from.join("onboarding.json"), r#"{"onboardingComplete":false}"#).unwrap();
+        assert!(!copy_onboarding(&from, &to));
+        std::fs::write(from.join("onboarding.json"), r#"{"onboardingComplete":true}"#).unwrap();
+        std::fs::write(from.join("nux_state.json"), r#"{"dismissed":[1]}"#).unwrap();
+        assert!(copy_onboarding(&from, &to));
+        assert!(std::fs::read_to_string(to.join("nux_state.json")).unwrap().contains("dismissed"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -223,6 +324,17 @@ mod tests {
         assert!(a.windows(2).any(|w| w == ["--model", "gemini-helium-low"]));
         assert!(a.windows(2).any(|w| w == ["--effort", "low"]));
         assert_eq!(a.last().unwrap(), "--print=");
+        let own = BrainConfig { home: Some("C:/k/home".into()), ..BrainConfig::default() };
+        assert!(own.warm_args().contains(&"--no-server".to_string()));
+        assert_eq!(own.warm_args().last().unwrap(), "--print=");
+        let env = agy_env(&own, Path::new("C:/k"));
+        assert!(env.iter().any(|(k, v)| k == "USERPROFILE" && v == "C:/k/home"));
+    }
+
+    #[test]
+    fn profile_allows_only_local_mcps() {
+        let s = profile_settings(Path::new("C:/Development/kairo"));
+        assert_eq!(s["permissions"]["allow"], json!(["mcp(kairo-laptop/*)", "mcp(playwright/*)"]));
     }
 
     #[test]

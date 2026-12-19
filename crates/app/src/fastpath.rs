@@ -29,9 +29,10 @@ impl Instant {
             Target::Site { name, .. } => format!("Opened {name}"),
         }
     }
-    pub fn run(&self) -> Result<(), String> {
+    /// Opens it and checks the window really is in front; returns what is now true.
+    pub fn run(&self) -> Result<String, String> {
         match &self.target {
-            Target::App(a) => apps::launch(a),
+            Target::App(a) => apps::open_app(a),
             Target::Site { url, .. } => apps::open_url(url),
         }
     }
@@ -41,7 +42,7 @@ const FILLER: &[&str] = &["hey", "hi", "ok", "okay", "kairo", "please", "can", "
 const VERBS: &[&[&str]] =
     &[&["open"], &["launch"], &["start"], &["go", "to"], &["goto"], &["switch", "to"], &["bring", "up"], &["show", "me"]];
 const HINDI_VERBS: &[&[&str]] =
-    &[&["kholo"], &["khol", "do"], &["kholdo"], &["khol"], &["chalao"], &["open", "karo"], &["open", "kar", "do"], &["start", "karo"]];
+    &[&["kholo"], &["kolo"], &["khol", "do"], &["kholdo"], &["khol"], &["chalao"], &["open", "karo"], &["open", "kar", "do"], &["start", "karo"]];
 const TAIL_FILLER: &[&str] = &["please", "now", "for", "me", "jaldi", "na", "yaar"];
 
 /// Looks for an instant action in `text`. `finished` is true for the final transcript (nothing more is coming).
@@ -108,7 +109,7 @@ mod tests {
     use super::*;
 
     fn idx() -> AppIndex {
-        let a = |n: &str| App { name: n.into(), id: format!("id.{n}") };
+        let a = |n: &str| App { name: n.into(), id: format!("id.{n}"), exe: String::new(), lnk: String::new() };
         AppIndex::new(vec![a("Google Chrome"), a("Chrome Remote Desktop"), a("Notepad"), a("Spotify"), a("WhatsApp")])
     }
 

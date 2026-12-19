@@ -23,7 +23,19 @@ kairo-brain.workspace = true
 kairo-mcp-browser.workspace = true
 kairo-vision.workspace = true
 kairo-mcp-laptop.workspace = true
+kairo-agyterm.workspace = true
+rusqlite = { version = "0.32", features = ["bundled"] }
 
 [target.'cfg(windows)'.dependencies]
 # Job object: every helper process (whisper-server, agy and its MCP servers) dies with Kairo, even on a crash.
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+    "Win32_Security",
+    "Win32_System_Pipes",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Graphics_Dwm",
+] }

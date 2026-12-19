@@ -1,6 +1,6 @@
 [package]
 name = "kairo-mcp-laptop"
-description = "Local stdio MCP server: mouse, keyboard, apps, windows, files, volume, screen state"
+description = "Local stdio MCP server and library: apps, windows, mouse, keyboard, system, files, screen elements"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,6 +9,44 @@ publish.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_HiDpi",
+    "Win32_System_Threading",
+    "Win32_System_Power",
+    "Win32_System_SystemInformation",
+    "Win32_System_Pipes",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+    "Win32_Storage_FileSystem",
+    "Win32_Security",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_Shell",
+    "Win32_System_Registry",
+    "Win32_UI_Accessibility",
+] }
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_System_Ole",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_Accessibility",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_Storage_FileSystem",
+    "Devices_Radios",
+    "Foundation",
+    "Foundation_Collections",
+] }
 
 [[bin]]
 name = "kairo-mcp-laptop"

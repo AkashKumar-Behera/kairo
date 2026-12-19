@@ -1,0 +1,13 @@
+[package]
+name = "kairo-agyterm"
+description = "Runs the interactive Antigravity CLI in a hidden real terminal (ConPTY) and reads its screen."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+portable-pty = "0.9"
+vt100 = "0.16"
+serde.workspace = true
+serde_json.workspace = true

@@ -3,7 +3,9 @@ import type { UiEvent } from "./kairo";
 export type Item =
   | { kind: "you"; id: string; text: string; stable: string; final: boolean }
   | { kind: "kairo"; id: string; text: string; done: boolean; ok: boolean; seconds?: number }
-  | { kind: "action"; id: string; text: string; instant: boolean; ms: number };
+  | { kind: "action"; id: string; text: string; instant: boolean; ms: number }
+  | { kind: "notice"; id: string; text: string; detail: string }
+  | { kind: "panel"; id: string; cmd: string; text: string };
 
 export interface LogLine {
   id: number;
@@ -25,6 +27,17 @@ export function applyEvent(items: Item[], e: UiEvent): Item[] {
       if (i >= 0) return items.map((x, j) => (j === i ? item : x));
       return [...items, item];
     }
+    case "mirror": {
+      // Standard mode: agy's own conversation (typed or live voice)
+      if (e.who === "owner") return [...items, { kind: "you", id: nextId(), text: e.text, stable: e.text, final: true }];
+      return [...items, { kind: "kairo", id: nextId(), text: e.text, done: true, ok: true }];
+    }
+    case "notice":
+      return [...items, { kind: "notice", id: nextId(), text: e.text, detail: e.detail }];
+    case "panel":
+      return [...items, { kind: "panel", id: nextId(), cmd: e.cmd, text: e.text }];
+    case "numbers":
+      return [...items, { kind: "action", id: nextId(), text: `Numbered ${e.items.length} controls in "${e.window}". Say "press N".`, instant: true, ms: 0 }];
     case "action":
       return [...items, { kind: "action", id: nextId(), text: e.text, instant: e.instant, ms: e.ms }];
     case "reply_delta": {

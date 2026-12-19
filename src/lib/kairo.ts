@@ -8,11 +8,17 @@ export type Phase = "idle" | "starting" | "listening" | "hearing" | "thinking" |
 export interface Settings {
   mode: Mode;
   mic: string;
-  speech_model: "english" | "multilingual";
-  language: "auto" | "en" | "hi";
+  speech: "hinglish" | "english" | "hindi";
   use_gpu: boolean;
   partials_to_brain: boolean;
   workspace: string;
+  allow_delete: boolean;
+  delete_allow: string[];
+  coding_tool: "claude" | "antigravity";
+  bubble: boolean;
+  stop_words: string[];
+  admin_allow: string[];
+  browser: "extension" | "cdp";
 }
 
 export interface Status {
@@ -22,8 +28,32 @@ export interface Status {
   session: SessionState;
   phase: Phase;
   text: string;
+  standard: boolean;
+  diary_entries: number;
   settings: Settings;
   models_ok: boolean;
+  admin_helper: boolean;
+}
+
+export interface SlashCommand {
+  name: string;
+  description: string;
+}
+
+export interface UsageBar {
+  group: string;
+  name: string;
+  description?: string;
+  window?: string;
+  used_percent: number | null;
+  resets?: string;
+}
+
+export interface Element {
+  n: number;
+  kind: string;
+  name: string;
+  rect: [number, number, number, number];
 }
 
 export type UiEvent =
@@ -34,7 +64,17 @@ export type UiEvent =
   | { type: "action"; utt: number; text: string; ms: number; instant: boolean }
   | { type: "reply_delta"; delta: string }
   | { type: "reply"; text: string; ok: boolean; seconds: number }
-  | { type: "log"; level: "info" | "warn" | "error"; text: string };
+  | { type: "log"; level: "info" | "warn" | "error"; text: string }
+  | { type: "ask"; id: number; kind: string; say: string }
+  | { type: "ask_done"; id: number; yes: boolean }
+  | { type: "settings"; settings: Settings }
+  | { type: "numbers"; window: string; items: Element[] }
+  | { type: "notice"; text: string; detail: string }
+  | { type: "mic"; live: boolean; muted: boolean }
+  | { type: "terminal"; text: string }
+  | { type: "mirror"; who: "owner" | "helium"; text: string; voice: boolean }
+  | { type: "usage"; bars: UsageBar[]; raw: unknown }
+  | { type: "panel"; cmd: string; text: string };
 
 const inApp = isTauri();
 
@@ -45,25 +85,48 @@ const browserStatus: Status = {
   session: "off",
   phase: "idle",
   text: "Browser preview · the app core is not running",
+  standard: false,
+  diary_entries: 0,
   models_ok: false,
+  admin_helper: false,
   settings: {
     mode: "standard",
     mic: "",
-    speech_model: "english",
-    language: "auto",
+    speech: "hinglish",
     use_gpu: true,
     partials_to_brain: false,
     workspace: "C:\\Development\\kairo",
+    allow_delete: false,
+    delete_allow: [],
+    coding_tool: "claude",
+    bubble: true,
+    stop_words: ["kairo stop", "stop stop", "ruko ruko", "bas bas"],
+    admin_allow: [],
+    browser: "extension",
   },
 };
 
+const call = <T>(cmd: string, args?: Record<string, unknown>, fallback?: T): Promise<T> =>
+  inApp ? invoke<T>(cmd, args) : Promise.resolve(fallback as T);
+
 export const kairo = {
-  status: (): Promise<Status> => (inApp ? invoke<Status>("kairo_status") : Promise.resolve(browserStatus)),
-  toggle: (): Promise<void> => (inApp ? invoke("session_toggle") : Promise.resolve()),
-  stop: (): Promise<void> => (inApp ? invoke("session_stop") : Promise.resolve()),
-  send: (text: string): Promise<void> => (inApp ? invoke("send_text", { text }) : Promise.resolve()),
-  saveSettings: (settings: Settings): Promise<void> => (inApp ? invoke("save_settings", { settings }) : Promise.resolve()),
-  mics: (): Promise<string[]> => (inApp ? invoke<string[]>("list_mics") : Promise.resolve([])),
+  status: () => call<Status>("kairo_status", undefined, browserStatus),
+  toggle: () => call<void>("session_toggle"),
+  stop: () => call<void>("session_stop"),
+  mic: () => call<void>("mic_button"),
+  end: () => call<void>("end_button"),
+  send: (text: string) => call<void>("send_text", { text }),
+  answer: (id: number, yes: boolean) => call<boolean>("answer_ask", { id, yes }, true),
+  saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
+  mics: () => call<string[]>("list_mics", undefined, []),
+  slashList: () => call<SlashCommand[]>("slash_list", undefined, []),
+  runSlash: (cmd: string) => call<void>("run_slash", { cmd }),
+  usage: () => call<void>("usage_refresh"),
+  terminalKeys: (keys: string) => call<void>("terminal_keys", { keys }),
+  showNumbers: () => call<string>("show_numbers", undefined, ""),
+  undo: () => call<string>("undo_last", undefined, ""),
+  overlayHide: () => call<void>("overlay_hide"),
+  installAdmin: () => call<string>("install_admin_helper", undefined, ""),
   onEvent: (cb: (e: UiEvent) => void): Promise<UnlistenFn> =>
     inApp ? listen<UiEvent>("kairo", (e) => cb(e.payload)) : Promise.resolve(() => {}),
 };
