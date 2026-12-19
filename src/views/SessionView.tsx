@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { kairo, type Mode, type SessionState, type SlashCommand, type UsageBar, type Step } from "../lib/kairo";
+import { kairo, type Mode, type Phase, type SessionState, type SlashCommand, type UsageBar, type Step } from "../lib/kairo";
+import Logo from "./Logo";
 import type { Item } from "../lib/thread";
 import { UsageRow } from "./usage";
 
@@ -20,10 +21,11 @@ interface Props {
   onEnd: () => void;
   onSend: (text: string) => void;
   onClear: () => void;
+  phase: Phase;
 }
 
 export default function SessionView(p: Props) {
-  const { session, level, items, mode, standard, shortcut, modelsOk, asks, mic, terminal, usage, steps } = p;
+  const { session, level, items, mode, standard, shortcut, modelsOk, asks, mic, terminal, usage, steps, phase } = p;
   // the checklist stays while something runs or failed; when every step is done it goes away
   const showSteps = steps.length > 0 && steps.some((x) => x.state !== "ok");
   const [draft, setDraft] = useState("");
@@ -42,9 +44,26 @@ export default function SessionView(p: Props) {
   const live = session === "on" && (standard ? mic.live : true);
   const muted = live && mic.muted;
 
+  const last = items[items.length - 1];
+  const waiting =
+    on &&
+    (phase === "thinking" ||
+      phase === "acting" ||
+      (last?.kind === "you" && last.final) ||
+      (last?.kind === "kairo" && !last.done && !last.text));
+  // a reply that never comes must not leave the dots bouncing for ever
+  const [stale, setStale] = useState(false);
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [items]);
+    setStale(false);
+    if (!waiting) return;
+    const t = setTimeout(() => setStale(true), 45000);
+    return () => clearTimeout(t);
+  }, [waiting, items.length]);
+  const thinking = waiting && !stale;
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+  }, [items, thinking]);
 
   // "/" opens the command list read from the CLI itself (Standard mode)
   const palette = draft.startsWith("/") && standard && on;
@@ -156,6 +175,7 @@ export default function SessionView(p: Props) {
         )}
         {items.length === 0 ? (
           <div className="empty">
+            <Logo on={on} busy={on} size={56} />
             <h1 className="empty-title">{on ? (standard ? "Antigravity CLI is listening" : "Listening") : "Kairo is off"}</h1>
             <p className="empty-body muted">
               {on
@@ -173,12 +193,24 @@ export default function SessionView(p: Props) {
             {items.map((it) => (
               <Row key={it.id} item={it} />
             ))}
+            {thinking && !(last?.kind === "kairo" && !last.done && last.text) && (
+              <div className="row row-kairo row-thinking" aria-label="Kairo is thinking">
+                <span className="row-who">Kairo</span>
+                <p className="bubble bubble-kairo">
+                  <span className="dots">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                </p>
+              </div>
+            )}
             <div ref={endRef} />
           </>
         )}
       </div>
 
-      {showTerm && <Terminal text={terminal} />}
+      {showTerm && <Terminal text={terminal} onClose={() => setShowTerm(false)} />}
 
       {asks.map((a) => (
         <div key={a.id} className={`ask ask-${a.kind}`} role="alertdialog" aria-label="Kairo is asking">
@@ -258,7 +290,12 @@ export default function SessionView(p: Props) {
 }
 
 /** The hidden terminal's screen. Keys typed here go to the CLI as they are. */
-function Terminal({ text }: { text: string }) {
+function Terminal({ text, onClose }: { text: string; onClose: () => void }) {
+  const screen = useRef<HTMLPreElement>(null);
+  useEffect(() => {
+    const el = screen.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [text]);
   const map: Record<string, string> = {
     Enter: "\r",
     Escape: "\x1b",
@@ -282,9 +319,61 @@ function Terminal({ text }: { text: string }) {
     }
   };
   return (
-    <pre className="terminal" tabIndex={0} onKeyDown={onKey} aria-label="Antigravity CLI terminal (keys go to the CLI)">
-      {text || "…"}
-    </pre>
+    <div className="term">
+      <div className="term-bar">
+        <span className="term-lights" aria-hidden>
+          <button className="term-light term-red" onClick={onClose} title="Hide terminal" />
+          <i className="term-light term-amber" />
+          <i className="term-light term-green" />
+        </span>
+        <span className="term-title">agy — Antigravity CLI</span>
+        <span className="term-hint">click and type: keys go to the CLI</span>
+      </div>
+      <pre ref={screen} className="term-screen" tabIndex={0} onKeyDown={onKey} aria-label="Antigravity CLI terminal (keys go to the CLI)">
+        {(text || "").split("\n").map((line, i) => (
+          <span key={i} className={termClass(line)}>
+            {line}
+            {"\n"}
+          </span>
+        ))}
+        <span className="term-cursor" aria-hidden />
+      </pre>
+    </div>
+  );
+}
+
+/** Colours a terminal line the way a shell theme would: prompts, tree branches, errors, the status line. */
+function termClass(line: string): string {
+  const t = line.trimStart();
+  if (t.startsWith(">")) return "t-prompt";
+  if (/^[└├│╰L]\s/.test(t)) return "t-branch";
+  if (/error|failed|isn't available|not available|denied/i.test(t)) return "t-error";
+  if (/^\?\s|for shortcuts|auto-approved|shift\+tab/i.test(t)) return "t-dim";
+  if (/^[─━-]{6,}$/.test(t)) return "t-rule";
+  return "";
+}
+
+/** Kairo's words arrive like tokens: a word at a time, quickly, then the rest at once if it is long. */
+const typedDone = new Set<string>();
+function Typed({ id, text, streaming }: { id: string; text: string; streaming: boolean }) {
+  const words = useMemo(() => text.split(/(\s+)/), [text]);
+  const [n, setN] = useState(() => (typedDone.has(id) ? Number.MAX_SAFE_INTEGER : 0));
+  useEffect(() => {
+    if (n >= words.length) {
+      if (!streaming) typedDone.add(id);
+      return;
+    }
+    // long answers speed up so nobody waits on the animation
+    const step = words.length > 240 ? 8 : words.length > 80 ? 3 : 1;
+    const t = setTimeout(() => setN((x) => Math.min(x + step, words.length)), 28);
+    return () => clearTimeout(t);
+  }, [n, words.length, streaming, id]);
+  const shown = n >= words.length ? text : words.slice(0, n).join("");
+  return (
+    <>
+      {shown}
+      {(n < words.length || streaming) && <span className="caret" aria-hidden />}
+    </>
   );
 }
 
@@ -293,8 +382,7 @@ function Row({ item }: { item: Item }) {
     const tail = item.final ? "" : item.text.slice(item.stable.length);
     return (
       <div className={`row row-you${item.final ? "" : " is-live"}`}>
-        <span className="row-who">You</span>
-        <p className="row-text">
+        <p className="bubble bubble-you">
           {item.final ? item.text : item.stable}
           {!item.final && (
             <span className="tail">
@@ -335,8 +423,10 @@ function Row({ item }: { item: Item }) {
   return (
     <div className={`row row-kairo${item.ok ? "" : " is-error"}`}>
       <span className="row-who">Kairo</span>
-      <p className="row-text">{item.text || "…"}</p>
-      {item.done && item.seconds !== undefined && <span className="muted small">{item.seconds.toFixed(1)} s</span>}
+      <p className="bubble bubble-kairo">
+        <Typed id={item.id} text={item.text || "…"} streaming={!item.done} />
+      </p>
+      {item.done && item.seconds !== undefined && <span className="row-time">{item.seconds.toFixed(1)} s</span>}
     </div>
   );
 }

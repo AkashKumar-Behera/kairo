@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { kairo, type Phase, type SessionState, type Settings, type Status, type Step, type UsageBar } from "./lib/kairo";
 import { applyEvent, type Item, type LogLine } from "./lib/thread";
 import SessionView from "./views/SessionView";
+import Logo from "./views/Logo";
 import AccountsView from "./views/AccountsView";
 import ActivityView from "./views/ActivityView";
 import SettingsView from "./views/SettingsView";
@@ -144,7 +145,7 @@ export default function App() {
       )}
       <aside className="sidebar">
         <div className="brand">
-          <span className={`brand-mark${session === "on" ? " is-on" : ""}`} aria-hidden />
+          <Logo on={session === "on"} busy={phase === "thinking" || phase === "acting"} />
           <span className="brand-name">Kairo</span>
         </div>
         <nav className="nav">
@@ -176,6 +177,7 @@ export default function App() {
               terminal={terminal}
               usage={usage}
               steps={steps}
+              phase={phase}
               onMic={() => kairo.mic()}
               onEnd={() => kairo.end()}
               onSend={send}
