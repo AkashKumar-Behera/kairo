@@ -5,7 +5,7 @@ description: Control apps, windows, mouse, keyboard, files and volume through th
 
 # Laptop control
 
-Draft (Phase 1). Tools arrive in Phase 3.
+Phase 2 tools: `app_open {name}`, `app_list {query}`, `site_open {target}`. The rest arrives in Phase 3.
 
 - Open / focus / close apps by name. Check `memory/apps.md` for the owner's names first.
 - Prefer app and window tools over mouse clicks. Prefer `elements` + `press <n>` over raw coordinates.

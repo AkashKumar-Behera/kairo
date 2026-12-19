@@ -9,3 +9,5 @@ publish.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+# Microphone capture (WASAPI on Windows, CoreAudio on macOS). Same crate the old laptop-control used.
+cpal = "0.15"

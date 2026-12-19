@@ -25,3 +25,6 @@ Thumbs.db
 # runtime memory that changes every session (the folder itself and its README are kept)
 memory/session/
 memory/screen-log*.jsonl
+
+# generated test audio (tests/make-fixtures.ps1)
+tests/fixtures/

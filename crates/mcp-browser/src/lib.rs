@@ -12,18 +12,15 @@ pub const PLAYWRIGHT_MCP_PACKAGE: &str = "@playwright/mcp@0.0.88";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
+#[derive(Default)]
 pub enum Backend {
     /// Attach to the user's open browser through the Playwright MCP Bridge extension.
+    #[default]
     Extension,
     /// Connect to a browser started with `--remote-debugging-port`.
     Cdp { port: u16 },
 }
 
-impl Default for Backend {
-    fn default() -> Self {
-        Backend::Extension
-    }
-}
 
 impl Backend {
     /// `npx` arguments that start the Playwright MCP server for this backend.

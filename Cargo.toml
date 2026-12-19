@@ -22,6 +22,7 @@ kairo-voice = { path = "crates/voice" }
 kairo-brain = { path = "crates/brain" }
 kairo-mcp-browser = { path = "crates/mcp-browser" }
 kairo-vision = { path = "crates/vision" }
+kairo-mcp-laptop = { path = "crates/mcp-laptop" }
 
 [profile.release]
 codegen-units = 1

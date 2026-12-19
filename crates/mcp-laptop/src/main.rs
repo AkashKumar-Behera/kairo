@@ -6,10 +6,9 @@ fn main() {
     let mut out = io::stdout().lock();
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
-        if let Some(reply) = kairo_mcp_laptop::handle_line(&line) {
-            if writeln!(out, "{reply}").and_then(|_| out.flush()).is_err() {
+        if let Some(reply) = kairo_mcp_laptop::handle_line(&line)
+            && writeln!(out, "{reply}").and_then(|_| out.flush()).is_err() {
                 break;
             }
-        }
     }
 }

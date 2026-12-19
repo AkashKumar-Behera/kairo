@@ -120,17 +120,34 @@ Git-ignored: `node_modules`, `target`, `dist`, `.env`, `models`, `logs`, `screen
 line into `target/debug/kairo-mcp-laptop.exe` and get a reply.
 
 ### Phase 2 — Voice + brain + UI
-- [ ] Decide the Whisper runtime (see risk R1) and fetch the model into `models/` (git-ignored)
-- [ ] `voice`: mic capture (cpal/WASAPI), VAD, Whisper; streaming partials for Fast mode; nothing open when off
-- [ ] `brain`: spawn warm `agy` on session start, NDJSON in/out, kill on stop; surface its steps as status events
-- [ ] Find out whether `agy` exposes its live voice to an embedding app (R2); wire Standard mode to it or to Whisper
-- [ ] Fast mode: stable-prefix streaming to the brain + local instant path for app/site names
-- [ ] UI: mic button with real states, live transcript, status line ("Opening Chrome…"), settings (mode, mic,
-      model paths), keyboard shortcut to start/stop a session
-- [ ] Commit `phase 2`
+- [x] Whisper runtime: prebuilt whisper.cpp **CUDA** build (`whisper-server.exe`, release b5907) in `models/whisper/`,
+      models `ggml-base.en-q5_1.bin` (English) and `ggml-small-q5_1.bin` (Hindi + English), switchable in Settings
+- [x] `voice`: mic capture (cpal/WASAPI → 16 kHz), energy VAD, whisper-server child process on a loopback port,
+      partials + stable-prefix ("local agreement") + final; mic and model exist only while a session is on
+- [x] `brain`: warm `agy` (stream-json, gemini-helium-low, effort low) spawned per session in this folder, primed
+      with one short turn; NDJSON in/out parsed into thinking / text / tool / turn-done events; killed (whole
+      process tree) on stop
+- [x] Standard mode: Whisper on the full sentence (0.8 s silence) → brain. Antigravity's own live voice is not
+      usable from another app (see R2), so it is not wired
+- [x] Fast mode: partials every 0.3 s, 0.45 s end-silence; local instant path opens app/site names from the stable
+      partial with no model call; the brain then gets the sentence plus "already did: …"; optional early partial
+      to the brain (Settings, off by default)
+- [x] `mcp-laptop` gains `app_open`, `app_list`, `site_open` (Start-menu app index + site list + memory files)
+- [x] UI: mic button with live level ring, live transcript (stable words bright, unstable tail dim), instant-action
+      chips with timing, streamed brain replies, status line, Activity log, Settings (mode, early partials, mic,
+      speech model/language, GPU, Kairo folder); start/stop shortcut (first free of Ctrl+Alt+Space, Ctrl+Alt+K,
+      Ctrl+Shift+Space)
+- [x] Windows job object: whisper-server, agy and agy's MCP servers die with Kairo, even on a crash
+- [x] Test hooks: `KAIRO_AUTOSTART`, `KAIRO_TRACE`, `KAIRO_MIC=file:<wav>`, `KAIRO_MODE`; `tests/make-fixtures.ps1`,
+      `tests/e2e-voice.ps1`, `cargo run -p kairo-voice --example voice_probe`
+- [x] Commit `phase 2`
 
-**Test:** unit tests for the partial-stabiliser and the instant-path matcher; a recorded WAV through Whisper gives
-the expected text; brain round-trip with a typed prompt; manual: say "open Notepad" in both modes, check the UI.
+**Test:** `cargo test --workspace`; `npm run check`; `tests/e2e-voice.ps1 -Clip open_notepad -Mode fast`
+(instant path) and `-Clip question -Mode standard` (brain); manual with the real mic (see the Phase 2 report).
+
+Measured on this laptop (recorded clips): Whisper GPU ≈ 0.1 s per partial; "Open Chrome and …" stable at +1.3 s
+of a 2.3 s sentence; "Open Notepad" opened at +1.3 s from speech start, no model call; brain cold start ≈ 11–12 s
+(hidden by pre-warming); warm brain turn ≈ 2–3 s, ≈ 5–6 s when it calls an MCP tool.
 
 ### Phase 3 — Local MCPs + rules/skills
 - [ ] `mcp-laptop` tools: mouse (move/click/scroll/drag), keyboard (type/hotkey), apps (open/close/focus/list),
@@ -165,9 +182,9 @@ check no image file appears on disk during a session; install the NSIS build on 
 
 | # | Risk | Plan |
 |---|---|---|
-| R1 | whisper.cpp from Rust (`whisper-rs`) needs CMake + LLVM/clang to build; neither is installed. | Phase 2 start: choose (a) install CMake + LLVM (system software → owner's OK), (b) run a prebuilt whisper.cpp server/stream exe as a child process, or (c) faster-whisper in a local Python venv inside this folder. Recommendation: (b), no build tools and GPU-capable. |
-| R2 | "Antigravity's own live voice" for Standard mode: `agy` has a `mic-serve` command but no documented way for another app to use its voice. | Investigate in Phase 2; if not usable, Standard mode uses Whisper on the full sentence. |
-| R3 | `agy` also loads the owner's global MCP servers (several remote ones) from the user profile, not only this folder's. Slower start, and breaks "local only". | Phase 2: check whether `--settings` or a separate config dir can limit it to `.agents/mcp_config.json`; otherwise document and ask. |
+| R1 | whisper.cpp from Rust (`whisper-rs`) needs CMake + LLVM/clang to build. | **Solved (Phase 2):** prebuilt CUDA `whisper-server.exe` as a child process, owner-approved download into `models/`. |
+| R2 | "Antigravity's own live voice" for Standard mode. | **Checked (Phase 2):** it exists only inside agy's interactive TUI (`/voice`, cloud speech); print/stream-json mode has no audio input and there is no API for another app. Standard mode uses local Whisper on the full sentence. Revisit if agy adds an audio input. |
+| R3 | `agy` also loads the owner's global MCP servers (~35, several remote) on top of this folder's. Slower start (~30k prompt tokens), and breaks "local only". | **Confirmed (Phase 2).** `ANTIGRAVITY_APP_DATA_DIR` and `--no-server` do not isolate it. Mitigation now: AGENTS.md + priming allow only `kairo-laptop` and `playwright`. Real fix needs the owner: disable the globals with `agy mcp disable <name>` (global change) or a supported per-folder override. |
 | R4 | Playwright extension mode needs the "Playwright MCP Bridge" extension installed and approved in Chrome/Brave. | Owner installs it once; CDP fallback otherwise. |
 | R5 | Ollama is not installed (system software). | Ask the owner before Phase 4 installs anything. 6 GB VRAM fits Qwen3-VL-4B at 4-bit (~3 GB) next to Whisper. Exact Ollama tag to confirm. |
 | R6 | UI Automation is thin in some apps (games, canvas apps, some Electron). | Vision fallback (Phase 4). |

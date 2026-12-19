@@ -24,20 +24,28 @@ model follows.
 - Node.js 20+ and npm
 - Microsoft Edge WebView2 runtime (ships with Windows 11)
 - Antigravity CLI (`agy`) signed in, for the brain (Phase 2)
-- Later phases: CMake (whisper.cpp build), Ollama (vision), the Playwright MCP Bridge browser extension
+- Later phases: Ollama (vision), the Playwright MCP Bridge browser extension
 
 ## Run
+
+Speech needs `models/` (git-ignored): `models/whisper/Release/whisper-server.exe` (whisper.cpp CUDA build b5907)
+plus `models/ggml-base.en-q5_1.bin` and/or `models/ggml-small-q5_1.bin`.
 
 ```powershell
 npm install
 npm run tauri dev
 ```
 
+Start/stop a session with the mic button or the shortcut shown in the status line (Ctrl+Alt+Space, or Ctrl+Alt+K
+if Space is taken).
+
 ## Test
 
 ```powershell
 npm run check        # TypeScript type check + frontend build
 cargo test --workspace
+powershell -File tests/e2e-voice.ps1 -Clip open_notepad -Mode fast   # recorded clip -> Whisper -> instant path
+powershell -File tests/e2e-voice.ps1 -Clip question -Mode standard   # recorded clip -> Whisper -> brain
 ```
 
 ## Build an installer (Phase 4)
