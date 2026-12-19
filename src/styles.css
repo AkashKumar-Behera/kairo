@@ -28,6 +28,7 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
+html:not(.glass), html:not(.glass) body { overflow: hidden; }
 button { font: inherit; color: inherit; }
 .muted { color: var(--muted); }
 
@@ -136,7 +137,10 @@ button { font: inherit; color: inherit; }
 .mic-on:hover { background: #d3b28f; color: #1a1918; }
 
 /* pages */
-.page { flex: 1; overflow-y: auto; padding: 28px 40px; max-width: 760px; }
+/* position: relative keeps absolutely placed bits (the toggles' hidden checkboxes) inside the scrolling page;
+   without it they escaped and stretched the whole window (blank lower half, second scrollbar) */
+.page { flex: 1; position: relative; overflow-y: auto; padding: 28px 40px; }
+.page > * { max-width: 860px; margin-left: auto; margin-right: auto; }
 .page-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
 .page-title { margin: 0; font-size: 18px; font-weight: 600; }
 .notice { margin: 0 0 18px; padding: 10px 12px; border-radius: var(--radius); background: var(--surface); color: var(--muted); font-size: 13px; }
@@ -152,6 +156,7 @@ button { font: inherit; color: inherit; }
 .segmented button.is-on { background: var(--surface-hover); color: var(--text); }
 
 .toggle { display: flex; align-items: center; gap: 10px; cursor: pointer; color: var(--text); font-size: 13.5px; }
+.toggle { position: relative; }
 .toggle input { position: absolute; opacity: 0; pointer-events: none; }
 .toggle-track { flex: none; width: 30px; height: 18px; border-radius: 9px; background: var(--border); position: relative; transition: background 120ms ease; }
 .toggle-track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); transition: transform 120ms ease, background 120ms ease; }
