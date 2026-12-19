@@ -458,6 +458,7 @@ impl Session {
     }
 
     pub fn stop(&self) {
+        let workers: Vec<Worker>;
         let (voice, brain, standard, learn) = {
             let mut g = self.lock();
             if matches!(g.state, State::Off | State::Stopping) {
@@ -467,11 +468,13 @@ impl Session {
             g.generation += 1;
             g.index = None;
             self.status(&mut g, "stopping", "Stopping…");
-            for w in g.workers.drain(..) {
-                w.brain.stop();
-            }
+            // taken out here, stopped below without the lock: a stopping agent's last event needs the lock
+            workers = std::mem::take(&mut g.workers);
             (g.voice.take(), g.brain.take(), g.standard.take(), g.learn.take())
         };
+        for w in workers {
+            w.brain.stop();
+        }
         self.commit_learn(learn);
         self.hub.cancel_asks();
         (self.emit)(UiEvent::Session { state: "stopping", detail: String::new() });

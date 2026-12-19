@@ -217,12 +217,15 @@ fn list_mics() -> Vec<String> {
 
 #[tauri::command]
 fn session_toggle(st: State<AppState>) {
-    st.session.toggle();
+    let s = st.session.clone();
+    std::thread::spawn(move || s.toggle());
 }
 
 #[tauri::command]
 fn session_stop(st: State<AppState>) {
-    st.session.stop();
+    // stopping waits for agy processes to exit (seconds): never on the window's thread
+    let s = st.session.clone();
+    std::thread::spawn(move || s.stop());
 }
 
 #[tauri::command]
@@ -232,7 +235,8 @@ fn mic_button(st: State<AppState>) {
 
 #[tauri::command]
 fn end_button(st: State<AppState>) {
-    st.session.end_button();
+    let s = st.session.clone();
+    std::thread::spawn(move || s.end_button());
 }
 
 #[tauri::command]
