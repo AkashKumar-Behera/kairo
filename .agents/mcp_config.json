@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "kairo-laptop": {
+      "command": "C:/Development/kairo/target/debug/kairo-mcp-laptop.exe",
+      "args": []
+    },
+    "playwright": {
+      "command": "npx.cmd",
+      "args": ["-y", "@playwright/mcp@0.0.88", "--extension"]
+    }
+  }
+}

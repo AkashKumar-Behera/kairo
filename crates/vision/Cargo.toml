@@ -1,0 +1,11 @@
+[package]
+name = "kairo-vision"
+description = "Local vision (Qwen3-VL via Ollama) with RAM-only screenshots"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

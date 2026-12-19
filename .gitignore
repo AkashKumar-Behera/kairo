@@ -1,0 +1,27 @@
+# build output
+node_modules/
+target/
+dist/
+crates/app/gen/
+
+# secrets and local env
+.env
+.env.*
+!.env.example
+
+# heavy / private runtime data
+models/
+logs/
+screenshots/
+*.log
+
+# editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# runtime memory that changes every session (the folder itself and its README are kept)
+memory/session/
+memory/screen-log*.jsonl

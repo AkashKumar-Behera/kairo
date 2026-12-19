@@ -1,0 +1,15 @@
+[package]
+name = "kairo-mcp-laptop"
+description = "Local stdio MCP server: mouse, keyboard, apps, windows, files, volume, screen state"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[[bin]]
+name = "kairo-mcp-laptop"
+path = "src/main.rs"
