@@ -31,6 +31,11 @@ pub struct Voice {
 pub fn voice_state(screen: &str) -> Option<Voice> {
     for line in screen.lines().rev() {
         let l = line.trim();
+        // newest first: a "Stopped voice chat" below an old Live row means the call is over (owner said bye, Esc,
+        // or agy hung up itself)
+        if l.contains("Stopped voice chat") || l.contains("Voice chat stopped") || l.contains("Call ended") {
+            return Some(Voice { live: false, muted: false });
+        }
         if l.contains("● Live") || (l.contains("Live ") && l.contains("hang up")) {
             return Some(Voice { live: true, muted: l.contains("· muted") || l.contains("f6 unmute") });
         }
@@ -617,6 +622,10 @@ mod tests {
         assert_eq!(voice_state(live), Some(Voice { live: true, muted: false }));
         let muted = " ● Live 00:04 · muted · f6 unmute · esc hang up";
         assert_eq!(voice_state(muted), Some(Voice { live: true, muted: true }));
+        let ended = " ● Live 06:12 · listening · f6 mute · esc hang up\n> /voice\n  L 🎤 Stopped voice chat · 06:13\n>\n";
+        assert_eq!(voice_state(ended), Some(Voice { live: false, muted: false }));
+        let again = "  L 🎤 Stopped voice chat · 06:13\n ● Live 00:02 · listening · f6 mute · esc hang up\n";
+        assert_eq!(voice_state(again).map(|v| v.live), Some(true));
         assert_eq!(voice_state("? for shortcuts\nauto · Gemini Helium · low"), None);
         assert!(is_dictating(" ○ Recording 01:10  enter or f5 to insert · esc to discard"));
         assert!(trust_prompt("Do you trust the contents of this project?\n> Yes"));
