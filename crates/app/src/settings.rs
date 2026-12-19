@@ -37,6 +37,23 @@ pub struct Settings {
     /// How the brain reaches the owner's browser: "extension" (Playwright extension in the owner's open Chrome/Brave)
     /// or "cdp" (Chrome started with --remote-debugging-port=9222).
     pub browser: String,
+    /// Connected Antigravity accounts besides the main one (each has its own folder in memory/accounts).
+    pub accounts: Vec<crate::accounts::Account>,
+    /// The account Kairo's brain and Standard mode use: "main" or a connected account's id.
+    pub account: String,
+    /// Standard mode: agy's live voice ("" = agy's default; e.g. "Arlo", "Cleo"). Sent as `/voice speaker <name>`.
+    pub voice_speaker: String,
+    /// Standard mode: full duplex (the owner can talk over agy). Sent as `/voice duplex on|off`.
+    pub voice_duplex: bool,
+    /// How Kairo and agy reply: "hinglish" (Hindi in Roman letters mixed with English), "english" or "hindi".
+    pub reply_language: String,
+    /// Fast mode: keep a warm agent for each other signed-in account and give independent parts of a request
+    /// ("X aur Y") to them at the same time.
+    pub parallel_agents: bool,
+    /// Show mode: Kairo's own cursor glides to each button before it is pressed (~0.5 s per step).
+    pub show_mode: bool,
+    /// Where Kairo opens apps and sites: "main" or "second" (the second monitor, e.g. a virtual display).
+    pub work_display: String,
 }
 
 impl Default for Settings {
@@ -55,11 +72,28 @@ impl Default for Settings {
             stop_words: vec!["kairo stop".into(), "stop stop".into(), "ruko ruko".into(), "bas bas".into()],
             admin_allow: vec![],
             browser: "extension".into(),
+            accounts: vec![],
+            account: crate::accounts::MAIN.into(),
+            voice_speaker: String::new(),
+            voice_duplex: true,
+            reply_language: "hinglish".into(),
+            parallel_agents: true,
+            show_mode: false,
+            work_display: "main".into(),
         }
     }
 }
 
 impl Settings {
+    /// One line for agy and the brain: which language to answer in.
+    pub fn language_line(&self) -> &'static str {
+        match self.reply_language.as_str() {
+            "english" => "Reply language: English.",
+            "hindi" => "Reply language: Hindi (Devanagari script).",
+            _ => "Reply language: Hinglish — Hindi and English mixed, written in Roman (English) letters, the way the owner talks.",
+        }
+    }
+
     pub fn stt(&self) -> kairo_voice::SttConfig {
         // Measured on a Hinglish clip: auto-detect gave "Chrom-Colo", Hindi gave broken Devanagari, English decoding
         // with this prompt gave "Chrome kholo, or volume thode kam karo."
@@ -69,6 +103,19 @@ impl Settings {
             _ => (MODEL_MULTILINGUAL, "en", HINGLISH_PROMPT),
         };
         kairo_voice::SttConfig { model_file: model.into(), language: language.into(), prompt: prompt.into(), use_gpu: self.use_gpu }
+    }
+
+    /// Keeps the reply-language line in `memory/profile.md` (agy and the brain read it) in step with Settings.
+    pub fn write_language(&self) {
+        let f = self.workspace.join("memory").join("profile.md");
+        let old = std::fs::read_to_string(&f).unwrap_or_else(|_| "# Profile\n".into());
+        let line = format!("- {}", self.language_line());
+        let mut lines: Vec<String> = old.lines().filter(|l| !l.trim_start().starts_with("- Reply language:")).map(str::to_string).collect();
+        lines.push(line);
+        let new = lines.join("\n") + "\n";
+        if new != old {
+            let _ = std::fs::write(&f, new);
+        }
     }
 
     pub fn models_dir(&self) -> PathBuf {

@@ -24,6 +24,8 @@ Thumbs.db
 
 # runtime memory that changes every session (the folder itself and its README are kept)
 memory/session/
+# Antigravity account folders hold sign-in tokens
+memory/accounts/
 memory/screen-log*.jsonl
 memory/diary.sqlite*
 

@@ -1,6 +1,9 @@
 // No console window behind the app in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod accounts;
+mod dispatch;
+mod fixes;
 mod diary;
 mod fastpath;
 mod hub;
@@ -52,15 +55,49 @@ pub fn write_mcp_config(ws: &Path, s: &Settings) {
     let f = ws.join(".agents").join("mcp_config.json");
     let Ok(text) = std::fs::read_to_string(&f) else { return };
     let Ok(mut v) = serde_json::from_str::<Value>(&text) else { return };
+    let old = v.clone();
     let args = if s.browser == "cdp" {
         json!(["-y", "@playwright/mcp@0.0.88", "--cdp-endpoint", "http://127.0.0.1:9222"])
     } else {
         json!(["-y", "@playwright/mcp@0.0.88", "--extension"])
     };
-    if v["mcpServers"]["playwright"]["args"] != args {
-        v["mcpServers"]["playwright"]["args"] = args;
+    // extension mode without the extension: every Playwright call fails after a long wait, so the brain does not
+    // get Playwright at all until the "Playwright MCP Bridge" extension is installed
+    let usable = s.browser == "cdp" || playwright_extension().is_some();
+    if usable {
+        v["mcpServers"]["playwright"] = json!({ "command": "npx.cmd", "args": args });
+    } else if let Some(m) = v["mcpServers"].as_object_mut() {
+        m.remove("playwright");
+    }
+    if v != old {
         let _ = std::fs::write(&f, serde_json::to_string_pretty(&v).unwrap() + "\n");
     }
+}
+
+/// The browser profile folder that has the "Playwright MCP Bridge" extension (Chrome or Brave), if any.
+pub fn playwright_extension() -> Option<std::path::PathBuf> {
+    let local = std::env::var_os("LOCALAPPDATA")?;
+    let local = Path::new(&local);
+    for base in [local.join("Google").join("Chrome").join("User Data"), local.join("BraveSoftware").join("Brave-Browser").join("User Data")] {
+        let Ok(profiles) = std::fs::read_dir(&base) else { continue };
+        for p in profiles.flatten() {
+            let Ok(exts) = std::fs::read_dir(p.path().join("Extensions")) else { continue };
+            for e in exts.flatten() {
+                // the store id of "Playwright MCP Bridge" (now listed as "Playwright Extension")
+                if e.file_name() == "mmlmfjhmonkocbjadbfplnigmagldckm" {
+                    return Some(p.path());
+                }
+                let Ok(vers) = std::fs::read_dir(e.path()) else { continue };
+                for ver in vers.flatten() {
+                    let m = std::fs::read_to_string(ver.path().join("manifest.json")).unwrap_or_default();
+                    if m.contains("\"Playwright MCP Bridge\"") || m.contains("\"Playwright Extension\"") {
+                        return Some(p.path());
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 #[tauri::command]
@@ -81,8 +118,96 @@ fn kairo_status(st: State<AppState>) -> Status {
 #[tauri::command]
 fn save_settings(st: State<AppState>, settings: Settings) -> Result<(), String> {
     settings.save(&st.settings_path)?;
+    apply_display(&settings);
     st.session.set_settings(settings);
     Ok(())
+}
+
+// ---- Accounts ------------------------------------------------------------------------------------------------
+
+/// Every account with its sign-in state and usage. Runs agy once or twice per account, so off the UI thread.
+#[tauri::command]
+async fn accounts_list(st: State<'_, AppState>) -> Result<Vec<accounts::AccountStatus>, String> {
+    let s = st.session.settings();
+    let active = session::active_account(&s);
+    tauri::async_runtime::spawn_blocking(move || {
+        accounts::statuses(&s.workspace, &accounts::list(&s.accounts), &active)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// One account's usage bars (~8 s; the Accounts tab asks for each signed-in account after showing the list).
+#[tauri::command]
+async fn account_usage(st: State<'_, AppState>, id: String) -> Result<Vec<serde_json::Value>, String> {
+    let s = st.session.settings();
+    if id != accounts::MAIN && !s.accounts.iter().any(|a| a.id == id) {
+        return Err("unknown account".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || accounts::usage(&s.workspace, &id)).await.map_err(|e| e.to_string())?
+}
+
+fn store(st: &AppState, s: Settings) -> Result<Settings, String> {
+    s.save(&st.settings_path)?;
+    st.session.set_settings(s.clone());
+    Ok(s)
+}
+
+/// Connect: makes the account's own folder, saves it, and opens the sign-in terminal.
+#[tauri::command]
+fn account_connect(st: State<AppState>, label: String) -> Result<Settings, String> {
+    let mut s = st.session.settings();
+    let id = accounts::next_id(&s.accounts);
+    accounts::create(&s.workspace, &id)?;
+    let label = if label.trim().is_empty() { format!("Account {}", &id[5..]) } else { label.trim().to_string() };
+    s.accounts.push(accounts::Account { id: id.clone(), label });
+    let s = store(&st, s)?;
+    accounts::open_sign_in(&s.workspace, &id)?;
+    Ok(s)
+}
+
+/// Opens the sign-in terminal again (signed out, or a different Google account wanted).
+#[tauri::command]
+fn account_sign_in(st: State<AppState>, id: String) -> Result<(), String> {
+    let s = st.session.settings();
+    if id != accounts::MAIN && !s.accounts.iter().any(|a| a.id == id) {
+        return Err("unknown account".into());
+    }
+    if id != accounts::MAIN {
+        accounts::create(&s.workspace, &id)?;
+    }
+    accounts::open_sign_in(&s.workspace, &id)
+}
+
+/// Makes Kairo use this account. A running session restarts on the next start.
+#[tauri::command]
+fn account_use(st: State<AppState>, id: String) -> Result<Settings, String> {
+    let mut s = st.session.settings();
+    if id != accounts::MAIN && !s.accounts.iter().any(|a| a.id == id) {
+        return Err("unknown account".into());
+    }
+    s.account = id;
+    store(&st, s)
+}
+
+#[tauri::command]
+fn account_rename(st: State<AppState>, id: String, label: String) -> Result<Settings, String> {
+    let mut s = st.session.settings();
+    let a = s.accounts.iter_mut().find(|a| a.id == id).ok_or("unknown account")?;
+    a.label = label.trim().to_string();
+    store(&st, s)
+}
+
+/// Removes a connected account: signs it out and deletes its folder. The UI asks the owner first.
+#[tauri::command]
+fn account_remove(st: State<AppState>, id: String) -> Result<Settings, String> {
+    let mut s = st.session.settings();
+    accounts::remove(&s.workspace, &id)?;
+    s.accounts.retain(|a| a.id != id);
+    if s.account == id {
+        s.account = accounts::MAIN.into();
+    }
+    store(&st, s)
 }
 
 #[tauri::command]
@@ -224,11 +349,29 @@ fn make_glass(app: &tauri::App, label: &str, hash: &str) -> tauri::Result<tauri:
         .resizable(false)
         .focused(false)
         .visible(false)
-        .inner_size(280.0, 64.0)
+        .inner_size(BUBBLE_W, BUBBLE_H)
         .build()?;
     let _ = w.set_ignore_cursor_events(true);
     exclude_from_capture(&w);
     Ok(w)
+}
+
+const BUBBLE_W: f64 = 380.0;
+const BUBBLE_H: f64 = 120.0;
+
+static SESSION_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static BUBBLE_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// The bubble shows while a session runs and Kairo's own window is not in front (minimised, or another app on top),
+/// so replies and progress stay visible over whatever the owner is doing.
+fn update_bubble(app: &tauri::AppHandle) {
+    let (Some(m), Some(b)) = (app.get_webview_window("main"), app.get_webview_window("bubble")) else { return };
+    let behind = m.is_minimized().unwrap_or(false) || !m.is_focused().unwrap_or(true);
+    let show = behind && SESSION_ON.load(std::sync::atomic::Ordering::Relaxed) && BUBBLE_ON.load(std::sync::atomic::Ordering::Relaxed);
+    let _ = if show { b.show() } else { b.hide() };
+    if show {
+        let _ = b.set_ignore_cursor_events(true);
+    }
 }
 
 fn place_bubble(app: &tauri::AppHandle) {
@@ -236,9 +379,65 @@ fn place_bubble(app: &tauri::AppHandle) {
     if let Ok(Some(m)) = b.primary_monitor() {
         let s = m.scale_factor();
         let (mw, mh) = (m.size().width as f64, m.size().height as f64);
-        let (w, h) = (280.0 * s, 64.0 * s);
+        let (w, h) = (BUBBLE_W * s, BUBBLE_H * s);
         let _ = b.set_position(tauri::PhysicalPosition::new(m.position().x as f64 + mw - w - 16.0 * s, m.position().y as f64 + mh - h - 64.0 * s));
     }
+}
+
+/// Work display: "second" and a second monitor present → Kairo opens things there.
+fn apply_display(s: &Settings) {
+    #[cfg(windows)]
+    {
+        let ms = kairo_mcp_laptop::show::monitors();
+        let target = (s.work_display == "second").then(|| ms.get(1).copied()).flatten();
+        kairo_mcp_laptop::show::set_work_monitor(target);
+    }
+}
+
+/// The whole desktop (all monitors): position and size in physical pixels.
+fn desktop(w: &tauri::WebviewWindow) -> Option<(i32, i32, u32, u32)> {
+    let ms = w.available_monitors().unwrap_or_default();
+    if ms.is_empty() {
+        return None;
+    }
+    let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+    for m in &ms {
+        x0 = x0.min(m.position().x);
+        y0 = y0.min(m.position().y);
+        x1 = x1.max(m.position().x + m.size().width as i32);
+        y1 = y1.max(m.position().y + m.size().height as i32);
+    }
+    Some((x0, y0, (x1 - x0) as u32, (y1 - y0) as u32))
+}
+
+static CURSOR_SEEN: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+/// Show mode: Kairo's cursor glides to (x, y); returns once it has arrived. Hidden again after 2.5 s without moves.
+fn show_cursor(app: &tauri::AppHandle, x: i32, y: i32) {
+    let Some(c) = app.get_webview_window("cursor") else { return };
+    let Some((x0, y0, w, h)) = desktop(&c) else { return };
+    let first = CURSOR_SEEN.lock().unwrap().is_none();
+    *CURSOR_SEEN.lock().unwrap() = Some(std::time::Instant::now());
+    if first {
+        let _ = c.set_position(tauri::PhysicalPosition::new(x0, y0));
+        let _ = c.set_size(tauri::PhysicalSize::new(w, h));
+        let _ = c.show();
+        let _ = c.set_ignore_cursor_events(true);
+        let app = app.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let mut seen = CURSOR_SEEN.lock().unwrap();
+            if seen.is_some_and(|t| t.elapsed() > std::time::Duration::from_millis(2500)) {
+                *seen = None;
+                if let Some(c) = app.get_webview_window("cursor") {
+                    let _ = c.hide();
+                }
+                break;
+            }
+        });
+    }
+    let _ = app.emit_to("cursor", "cursor-move", json!({ "x": x - x0, "y": y - y0 }));
+    std::thread::sleep(std::time::Duration::from_millis(if first { 700 } else { 520 }));
 }
 
 /// Covers the whole desktop (all monitors) for the numbers; tells the page where its origin is.
@@ -354,7 +553,12 @@ fn main() {
             let handle = app.handle().clone();
             // KAIRO_TRACE=1 prints every UI event to stderr (used by the end-to-end test scripts).
             let trace = std::env::var_os("KAIRO_TRACE").is_some();
+            let bubble_handle = app.handle().clone();
             let emit: Emit = Arc::new(move |e: UiEvent| {
+                if let UiEvent::Session { state, .. } = &e {
+                    SESSION_ON.store(*state == "on" || *state == "starting", std::sync::atomic::Ordering::Relaxed);
+                    update_bubble(&bubble_handle);
+                }
                 if trace && !matches!(e, UiEvent::Level { .. } | UiEvent::Terminal { .. }) {
                     eprintln!("[kairo] {}", serde_json::to_string(&e).unwrap_or_default());
                 }
@@ -375,6 +579,17 @@ fn main() {
 
             make_glass(app, "bubble", "bubble")?;
             make_glass(app, "overlay", "overlay")?;
+            make_glass(app, "cursor", "cursor")?;
+            apply_display(&hub.settings());
+            {
+                let ah = app.handle().clone();
+                let hub3 = hub.clone();
+                kairo_mcp_laptop::show::set_point_hook(move |x, y| {
+                    if hub3.settings().show_mode {
+                        show_cursor(&ah, x, y);
+                    }
+                });
+            }
             place_bubble(app.handle());
             let ah = app.handle().clone();
             let _ = hub.overlay.set(Box::new(move |on| show_overlay(&ah, on)));
@@ -382,15 +597,11 @@ fn main() {
             if let Some(main) = app.get_webview_window("main") {
                 let ah = app.handle().clone();
                 let hub2 = hub.clone();
+                BUBBLE_ON.store(hub2.settings().bubble, std::sync::atomic::Ordering::Relaxed);
                 main.on_window_event(move |e| {
-                    if matches!(e, WindowEvent::Resized(_) | WindowEvent::Focused(_))
-                        && let (Some(m), Some(b)) = (ah.get_webview_window("main"), ah.get_webview_window("bubble"))
-                    {
-                        let show = m.is_minimized().unwrap_or(false) && hub2.settings().bubble;
-                        let _ = if show { b.show() } else { b.hide() };
-                        if show {
-                            let _ = b.set_ignore_cursor_events(true);
-                        }
+                    if matches!(e, WindowEvent::Resized(_) | WindowEvent::Focused(_)) {
+                        BUBBLE_ON.store(hub2.settings().bubble, std::sync::atomic::Ordering::Relaxed);
+                        update_bubble(&ah);
                     }
                 });
             }
@@ -455,7 +666,14 @@ fn main() {
             show_numbers,
             undo_last,
             overlay_hide,
-            install_admin_helper
+            install_admin_helper,
+            accounts_list,
+            account_usage,
+            account_connect,
+            account_sign_in,
+            account_use,
+            account_rename,
+            account_remove
         ])
         .build(tauri::generate_context!())
         .expect("Kairo could not start");

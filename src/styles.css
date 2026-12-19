@@ -105,6 +105,7 @@ button { font: inherit; color: inherit; }
 .row-action-text { overflow-wrap: anywhere; }
 
 .composer {
+  flex: none;
   display: flex; align-items: center; gap: 14px;
   max-width: 760px; width: 100%; margin: 0 auto; padding: 14px 32px 18px;
 }
@@ -182,7 +183,7 @@ button { font: inherit; color: inherit; }
 .dot-error { background: var(--error); }
 
 /* ---- Phase 3 ---- */
-.toolbar { display: flex; align-items: center; gap: 6px; padding: 10px 20px 0; flex-wrap: wrap; }
+.toolbar { flex: none; display: flex; align-items: center; gap: 6px; padding: 10px 20px 0; flex-wrap: wrap; }
 .toolbar-note { cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 50%; }
 .tool-button, .button {
   border: 1px solid var(--border); background: var(--surface); color: var(--text);
@@ -219,7 +220,7 @@ button { font: inherit; color: inherit; }
 .palette li.is-picked, .palette li:hover { background: var(--surface); }
 .palette-name { font-family: Consolas, "Cascadia Mono", monospace; min-width: 120px; }
 
-.usage { margin: 10px 20px 0; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.usage { flex: none; max-height: 45%; overflow-y: auto; margin: 10px 20px 0; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
 .usage-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
 .usage-row { display: grid; grid-template-columns: minmax(160px, 1.2fr) 2fr 44px; gap: 10px; align-items: center; padding: 4px 0; }
 .usage-reset { grid-column: 2 / 4; margin-top: -4px; }
@@ -229,7 +230,7 @@ button { font: inherit; color: inherit; }
 .bar-fill.is-high { background: var(--warn); }
 
 .terminal {
-  margin: 0 20px 10px; padding: 10px; max-height: 300px; overflow: auto;
+  flex: none; margin: 0 20px 10px; padding: 10px; max-height: 300px; overflow: auto;
   background: #0f0f0e; border: 1px solid var(--border); border-radius: var(--radius);
   font: 12px/1.35 Consolas, "Cascadia Mono", monospace; white-space: pre; color: #d8d4cc;
 }
@@ -242,18 +243,55 @@ textarea.text-input { resize: vertical; font-family: inherit; }
 
 /* glass windows: bubble and numbers overlay */
 html.glass, html.glass body, html.glass #root { background: transparent !important; overflow: hidden; }
+.bubble-wrap { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: flex-end; padding: 6px; }
 .bubble {
-  display: flex; align-items: center; gap: 10px; height: 52px; margin: 6px; padding: 0 14px 0 8px;
-  border-radius: 26px; background: rgba(31, 30, 28, 0.92); border: 1px solid var(--border);
+  display: flex; align-items: center; gap: 10px; min-height: 52px; max-width: 100%; box-sizing: border-box; padding: 8px 14px 8px 8px;
+  border-radius: 26px; background: rgba(31, 30, 28, 0.94); border: 1px solid var(--border);
 }
+.bubble.has-reply { border-radius: 18px; }
 .bubble-dot { width: 34px; height: 34px; border-radius: 50%; flex: none; border: 3px solid var(--accent); }
 .bubble-dot.dot-listening, .bubble-dot.dot-hearing { border-color: var(--on); }
 .bubble-dot.dot-thinking, .bubble-dot.dot-acting { border-color: var(--warn); }
 .bubble-dot.dot-error { border-color: var(--error); }
-.bubble-text { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bubble-text { font-size: 12.5px; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .overlay { position: fixed; inset: 0; }
 .overlay-num {
   position: absolute; transform: translate(-2px, -2px); min-width: 18px; padding: 0 4px; border-radius: 4px;
   background: #ffd84d; color: #111; font: 700 12px/18px "Segoe UI", sans-serif; text-align: center;
   box-shadow: 0 0 0 1px #111;
 }
+
+/* Accounts */
+.account { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-top: 12px; }
+.account.is-active { border-color: var(--accent); }
+.account-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.account-name { font-weight: 600; }
+.account-actions { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+.account .usage { margin-top: 10px; }
+.account-connect { display: flex; gap: 8px; margin-top: 10px; }
+.account-connect .input { flex: 1; }
+.input { background: var(--surface); color: inherit; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font: inherit; }
+
+/* loading: app start-up and session start-up steps */
+.boot { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: var(--bg); }
+.boot-card { width: 300px; text-align: center; }
+.boot-title { margin: 14px 0 4px; font-size: 16px; font-weight: 600; }
+.spinner { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: spin 0.8s linear infinite; display: inline-block; }
+.spinner.small { width: 12px; height: 12px; border-width: 2px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+.steps { max-width: 440px; width: 100%; margin: 0 auto 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.steps-title { font-size: 13px; font-weight: 600; margin: 0 0 2px; }
+.step { display: grid; grid-template-columns: 16px 1fr; gap: 10px; align-items: start; font-size: 13px; }
+.step-icon { width: 12px; height: 12px; margin-top: 3px; border-radius: 50%; display: inline-block; }
+.step-ok .step-icon { background: var(--on); }
+.step-fail .step-icon { background: var(--error); }
+.step-wait .step-icon { border: 2px solid var(--border); box-sizing: border-box; }
+.step-fail .step-label { color: var(--error); }
+.step-detail { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+/* Show mode cursor */
+.kcursor { position: fixed; left: 0; top: 0; transition: transform 0.48s cubic-bezier(0.3, 0.1, 0.25, 1); filter: drop-shadow(0 2px 4px rgba(0,0,0,0.45)); }
+.kcursor-ring { position: absolute; left: -9px; top: -9px; width: 20px; height: 20px; border-radius: 50%; border: 2px solid #d97757; opacity: 0; animation: kring 0.5s ease-out 0.45s; }
+@keyframes kring { from { opacity: 0.9; transform: scale(0.4); } to { opacity: 0; transform: scale(1.6); } }
+@media (prefers-reduced-motion: reduce) { .kcursor { transition-duration: 0.2s; } }

@@ -74,6 +74,48 @@ export default function SettingsView({ settings, session, adminHelper, diaryEntr
         </Toggle>
       </Field>
 
+      <Field label="Parallel work">
+        <Toggle checked={settings.parallel_agents} onChange={(v) => set("parallel_agents", v)}>
+          Use the other signed-in accounts at the same time (Fast mode)
+        </Toggle>
+        <p className="help">"Find my resume aur cricket score batao": independent parts go to different accounts' agents. Steps that use the screen stay in order.</p>
+      </Field>
+
+      <Field label="Show mode">
+        <Toggle checked={settings.show_mode} onChange={(v) => set("show_mode", v)}>
+          Show Kairo's cursor moving to each button before pressing it
+        </Toggle>
+        <p className="help">About half a second slower per step. Your own mouse is not moved.</p>
+        <select className="select" value={settings.work_display} onChange={(e) => set("work_display", e.target.value as Settings["work_display"])}>
+          <option value="main">Open apps on the main display</option>
+          <option value="second">Open apps on the second display (if one is connected)</option>
+        </select>
+        <p className="help">With a second or virtual display, Kairo works there and your laptop screen stays yours.</p>
+      </Field>
+
+      <Field label="Reply language">
+        <select className="select" value={settings.reply_language} onChange={(e) => set("reply_language", e.target.value as Settings["reply_language"])}>
+          <option value="hinglish">Hinglish · Hindi + English in Roman letters</option>
+          <option value="english">English</option>
+          <option value="hindi">Hindi · Devanagari</option>
+        </select>
+        <p className="help">How Kairo and Antigravity answer you, typed and spoken.</p>
+      </Field>
+
+      <Field label="Voice (Standard)">
+        <select className="select" value={settings.voice_speaker} onChange={(e) => set("voice_speaker", e.target.value)}>
+          {VOICES.map((v) => (
+            <option key={v} value={v}>
+              {v || "Antigravity default"}
+            </option>
+          ))}
+        </select>
+        <Toggle checked={settings.voice_duplex} onChange={(v) => set("voice_duplex", v)}>
+          Full duplex (you can talk while it speaks)
+        </Toggle>
+        <p className="help">Takes effect at the next voice call. The mic button starts the call with these settings.</p>
+      </Field>
+
       <Field label="Stop word">
         <textarea className="text-input" rows={3} value={settings.stop_words.join("\n")} onChange={(e) => set("stop_words", lines(e.target.value))} spellCheck={false} />
         <p className="help">One per line. Saying any of these stops every action at once and answers open questions with no.</p>
@@ -151,6 +193,9 @@ export default function SettingsView({ settings, session, adminHelper, diaryEntr
     </div>
   );
 }
+
+/** agy 1.6's live voices (`/voice speaker <name>`). */
+const VOICES = ["", "Arlo", "Cleo", "Cora", "Fola", "Gero", "Lora"];
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { kairo, type Mode, type SessionState, type SlashCommand, type UsageBar } from "../lib/kairo";
+import { kairo, type Mode, type SessionState, type SlashCommand, type UsageBar, type Step } from "../lib/kairo";
 import type { Item } from "../lib/thread";
+import { UsageRow } from "./usage";
 
 interface Props {
   session: SessionState;
@@ -14,6 +15,7 @@ interface Props {
   mic: { live: boolean; muted: boolean };
   terminal: string;
   usage: UsageBar[] | null;
+  steps: Step[];
   onMic: () => void;
   onEnd: () => void;
   onSend: (text: string) => void;
@@ -21,12 +23,19 @@ interface Props {
 }
 
 export default function SessionView(p: Props) {
-  const { session, level, items, mode, standard, shortcut, modelsOk, asks, mic, terminal, usage } = p;
+  const { session, level, items, mode, standard, shortcut, modelsOk, asks, mic, terminal, usage, steps } = p;
+  // the checklist stays while something runs or failed; when every step is done it goes away
+  const showSteps = steps.length > 0 && steps.some((x) => x.state !== "ok");
   const [draft, setDraft] = useState("");
   const [slash, setSlash] = useState<SlashCommand[] | null>(null);
   const [pick, setPick] = useState(0);
   const [showTerm, setShowTerm] = useState(false);
   const [showUsage, setShowUsage] = useState(false);
+  // "usage dikhao" (voice or /usage) opens the panel by itself
+  const firstUsage = useRef(usage);
+  useEffect(() => {
+    if (usage !== null && usage !== firstUsage.current) setShowUsage(true);
+  }, [usage]);
   const [note, setNote] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
   const on = session === "on" || session === "starting";
@@ -87,15 +96,13 @@ export default function SessionView(p: Props) {
     <div className="session">
       <div className="toolbar">
         {standard && on && (
-          <>
-            <button className={`tool-button${showTerm ? " is-on" : ""}`} onClick={() => setShowTerm((v) => !v)}>
-              {showTerm ? "Hide terminal" : "Show terminal"}
-            </button>
-            <button className={`tool-button${showUsage ? " is-on" : ""}`} onClick={() => (showUsage ? setShowUsage(false) : refreshUsage())}>
-              Usage
-            </button>
-          </>
+          <button className={`tool-button${showTerm ? " is-on" : ""}`} onClick={() => setShowTerm((v) => !v)}>
+            {showTerm ? "Hide terminal" : "Show terminal"}
+          </button>
         )}
+        <button className={`tool-button${showUsage ? " is-on" : ""}`} onClick={() => (showUsage ? setShowUsage(false) : refreshUsage())}>
+          Usage
+        </button>
         <button className="tool-button" onClick={() => kairo.showNumbers().then((t) => setNote(t.split("\n")[0]), (e) => setNote(String(e)))}>
           Numbers
         </button>
@@ -127,24 +134,26 @@ export default function SessionView(p: Props) {
           ) : usage.length === 0 ? (
             <p className="muted small">The CLI returned no limits.</p>
           ) : (
-            usage.map((b, i) => (
-              <div key={i} className="usage-row" title={b.description ?? ""}>
-                <span className="usage-name">
-                  {b.group} · {b.name}
-                  {b.window ? <span className="muted"> ({b.window})</span> : null}
-                </span>
-                <span className="bar" aria-label={`${b.used_percent ?? "?"}% used`}>
-                  <span className={`bar-fill${(b.used_percent ?? 0) >= 80 ? " is-high" : ""}`} style={{ width: `${b.used_percent ?? 0}%` }} />
-                </span>
-                <span className="usage-num">{b.used_percent === null ? "?" : `${b.used_percent}%`}</span>
-                {b.resets && <span className="muted small usage-reset">resets {new Date(b.resets).toLocaleString()}</span>}
-              </div>
-            ))
+            usage.map((b, i) => <UsageRow key={i} b={b} />)
           )}
         </section>
       )}
 
       <div className="thread" aria-live="polite">
+        {showSteps && (
+          <ul className="steps" aria-label="Starting the session">
+            <li className="steps-title">{steps.some((x) => x.state === "fail") ? "Started with problems" : "Starting the session"}</li>
+            {steps.map((x) => (
+              <li key={x.id} className={`step step-${x.state}`}>
+                {x.state === "run" ? <span className="spinner small" aria-hidden /> : <span className="step-icon" aria-hidden />}
+                <span>
+                  <span className="step-label">{x.label}</span>
+                  {x.detail && <span className="step-detail">{x.detail}</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
         {items.length === 0 ? (
           <div className="empty">
             <h1 className="empty-title">{on ? (standard ? "Antigravity CLI is listening" : "Listening") : "Kairo is off"}</h1>

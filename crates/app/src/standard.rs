@@ -201,16 +201,50 @@ impl Standard {
         screen.contains("for shortcuts") && !first_run(&screen) && !trust_prompt(&screen) && !panel_open(&screen)
     }
 
-    pub fn mic(&self) -> Result<(), String> {
+    /// Mic button. Not in a call: start the live call the way the owner does by hand (`/voice duplex on`, the chosen
+    /// speaker, then `/voice`), so it never needs typing. In a call: F6 mutes / unmutes.
+    pub fn mic_with(&self, speaker: Option<&str>, duplex: bool) -> Result<(), String> {
         let _k = self.keys.lock().unwrap();
-        if !self.voice().live {
-            let _ = self.term.send(keys::CLEAR_LINE);
+        if self.voice().live {
+            return self.term.send(keys::F6);
+        }
+        let mut cmds: Vec<String> = vec![format!("/voice duplex {}", if duplex { "on" } else { "off" })];
+        if let Some(s) = speaker.filter(|s| !s.is_empty()) {
+            cmds.push(format!("/voice speaker {s}"));
+        }
+        for c in cmds {
+            self.term.send(keys::CLEAR_LINE)?;
+            self.term.type_line(&c)?;
+            std::thread::sleep(std::time::Duration::from_millis(350));
+            // a settings command may answer with a short panel: close it
+            if panel_open(&self.term.screen_text()) {
+                self.term.send(keys::ESC)?;
+                std::thread::sleep(std::time::Duration::from_millis(150));
+            }
+        }
+        self.term.send(keys::CLEAR_LINE)?;
+        self.term.type_line("/voice")?;
+        // agy 1.5 used F6 to start the call; if `/voice` did not start it within ~2 s, try that too
+        for _ in 0..10 {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            if voice_state(&self.term.screen_text()).is_some_and(|v| v.live) {
+                return Ok(());
+            }
         }
         self.term.send(keys::F6)
     }
 
-    /// Red square: ends the call (F7).
+    /// Red square: hangs up. agy 1.6 hangs up with Esc on an empty prompt; older versions used F7.
     pub fn end_call(&self) -> Result<(), String> {
+        let _k = self.keys.lock().unwrap();
+        self.term.send(keys::CLEAR_LINE)?;
+        self.term.send(keys::ESC)?;
+        for _ in 0..8 {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            if !voice_state(&self.term.screen_text()).is_some_and(|v| v.live) {
+                return Ok(());
+            }
+        }
         self.term.send(keys::F7)
     }
 
@@ -324,6 +358,8 @@ pub fn usage_bars(v: &Value) -> Vec<Value> {
                 "description": b["description"],
                 "window": b["window"],
                 "used_percent": rem.map(|r| ((1.0 - r) * 100.0).round()),
+                // what the Antigravity app shows: "22% left"
+                "left_percent": rem.map(|r| (r * 100.0).round()),
                 "resets": b["reset_time"],
             }));
         }
@@ -370,6 +406,12 @@ fn voice_lines(f: &Path) -> Vec<(String, String)> {
     out
 }
 
+/// "user", "USER", "user_transcript", "human": the owner's own words.
+fn is_owner_role(r: &str) -> bool {
+    let r = r.to_lowercase();
+    r.contains("user") || r.contains("human") || r == "owner"
+}
+
 /// One transcript line -> (who, text) for the chat, or None.
 pub fn transcript_entry(line: &str) -> Option<(&'static str, String)> {
     let v: Value = serde_json::from_str(line).ok()?;
@@ -392,7 +434,7 @@ fn mirror(dir: &Path, inner: &Arc<Mutex<Inner>>, emit: &Emit) {
     for f in transcript_files(dir) {
         let seen = inner.lock().unwrap().mirrored.get(&f).copied().unwrap_or(0);
         let entries: Vec<(String, String)> = if f.extension().is_some_and(|x| x == "json") {
-            voice_lines(&f).into_iter().map(|(r, t)| (if r == "user" { "owner".into() } else { "helium".into() }, t)).collect()
+            voice_lines(&f).into_iter().map(|(r, t)| (if is_owner_role(&r) { "owner".into() } else { "helium".into() }, t)).collect()
         } else {
             std::fs::read_to_string(&f).unwrap_or_default().lines().map(|l| transcript_entry(l).map(|(w, t)| (w.to_string(), t)).unwrap_or_default()).collect()
         };
@@ -400,17 +442,59 @@ fn mirror(dir: &Path, inner: &Arc<Mutex<Inner>>, emit: &Emit) {
             continue;
         }
         for (who, text) in &entries[seen..] {
-            if !text.is_empty() && remember(inner, who, text) {
-                emit(UiEvent::Mirror { who: who.clone(), text: text.clone(), voice: f.extension().is_some_and(|x| x == "json") });
+            let Some(text) = clean_mirror(text) else { continue };
+            if remember(inner, who, &text) {
+                emit(UiEvent::Mirror { who: who.clone(), text, voice: f.extension().is_some_and(|x| x == "json") });
             }
         }
         inner.lock().unwrap().mirrored.insert(f, entries.len());
     }
 }
 
-/// Records (who, text) as mirrored; false when it was already in the chat recently.
+/// Text for the chat: hidden blocks (`<voice_instructions>…</voice_instructions>`, `<talker_agent_context>`, metadata)
+/// and terminal noise (token counts, tool and spinner lines, a lone ">") removed. None when nothing real is left.
+pub fn clean_mirror(text: &str) -> Option<String> {
+    let mut t = text.to_string();
+    // <tag …>…</tag> blocks, then any stray tags
+    loop {
+        let Some(a) = t.find('<') else { break };
+        let Some(close) = t[a..].find('>').map(|i| a + i) else { break };
+        let tag = t[a + 1..close].trim_start_matches('/').split(|c: char| c.is_whitespace() || c == '/').next().unwrap_or("").to_string();
+        let is_tag = !tag.is_empty() && tag.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') && tag.chars().any(|c| c == '_' || c.is_ascii_uppercase() || c.is_ascii_lowercase());
+        if !is_tag {
+            // a real "<" in the text: keep it and look further on
+            let rest = t[close..].to_string();
+            let head = t[..close].replace('<', "\u{2039}");
+            t = head + &rest;
+            continue;
+        }
+        let end_tag = format!("</{tag}>");
+        match t[close..].find(&end_tag) {
+            Some(e) if !t[a + 1..].starts_with('/') => t.replace_range(a..close + e + end_tag.len(), ""),
+            _ => t.replace_range(a..=close, ""),
+        }
+    }
+    let t = t.replace('\u{2039}', "<");
+    let noise = |l: &str| {
+        let x = l.trim();
+        x.is_empty()
+            || x == ">"
+            || x.chars().all(|c| !c.is_alphanumeric())
+            || x.contains(" tokens") && x.chars().filter(|c| c.is_ascii_digit()).count() > 0 && x.len() < 60
+            || ["●", "⏺", "✓", "✗", "└", "├", "│", "⎿", "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"].iter().any(|p| x.starts_with(p)) && x.len() < 120 && (x.contains('(') || x.contains("Ran ") || x.contains("Called ") || x.contains("tool"))
+            || x.starts_with("Thinking") && x.len() < 40
+            || x.starts_with("esc ") || x.contains("for shortcuts")
+    };
+    let lines: Vec<&str> = t.lines().filter(|l| !noise(l)).collect();
+    let out = lines.join("\n").trim().trim_start_matches("● ").trim().to_string();
+    (!out.is_empty()).then_some(out)
+}
+
+/// Records (who, text) as mirrored; false when it was already in the chat recently (same words, any spacing,
+/// case or punctuation: the voice file and the screen show the same turn slightly differently).
 fn remember(inner: &Arc<Mutex<Inner>>, who: &str, text: &str) -> bool {
-    let key = (who.to_string(), text.split_whitespace().collect::<Vec<_>>().join(" "));
+    let norm: String = text.to_lowercase().chars().filter(|c| c.is_alphanumeric() || c.is_whitespace()).collect();
+    let key = (who.to_string(), norm.split_whitespace().collect::<Vec<_>>().join(" "));
     let mut g = inner.lock().unwrap();
     if g.recent.contains(&key) {
         return false;
@@ -479,11 +563,14 @@ fn mirror_screen(screen: &str, inner: &Arc<Mutex<Inner>>, emit: &Emit) {
         }
     }
     for (owner, reply) in screen_turns(screen) {
-        let new_owner = remember(inner, "owner", &owner);
-        if new_owner {
+        if let Some(owner) = clean_mirror(&owner)
+            && remember(inner, "owner", &owner)
+        {
             emit(UiEvent::Mirror { who: "owner".into(), text: owner, voice: false });
         }
-        if remember(inner, "helium", &reply) {
+        if let Some(reply) = clean_mirror(&reply)
+            && remember(inner, "helium", &reply)
+        {
             emit(UiEvent::Mirror { who: "helium".into(), text: reply, voice: false });
         }
     }
@@ -492,6 +579,17 @@ fn mirror_screen(screen: &str, inner: &Arc<Mutex<Inner>>, emit: &Emit) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mirror_text_is_cleaned() {
+        assert_eq!(clean_mirror("<voice_instructions>speak softly</voice_instructions>Hello there").as_deref(), Some("Hello there"));
+        assert_eq!(clean_mirror("<talker_agent_context>\nctx\n</talker_agent_context>\nKya haal hai?").as_deref(), Some("Kya haal hai?"));
+        assert_eq!(clean_mirror(">"), None);
+        assert_eq!(clean_mirror("  ↑ 1.2k tokens  "), None);
+        assert_eq!(clean_mirror("● Called kairo-laptop.volume (level 40)\nVolume is 40 now."), Some("Volume is 40 now.".into()));
+        assert_eq!(clean_mirror("Is 3 < 5? Yes."), Some("Is 3 < 5? Yes.".into()));
+        assert!(is_owner_role("USER") && is_owner_role("user_transcript") && !is_owner_role("model"));
+    }
 
     #[test]
     fn strips_agy_metadata_from_owner_lines() {
@@ -551,6 +649,7 @@ mod tests {
         let v: Value = serde_json::from_str(r#"{"command":{"data":{"groups":[{"name":"Gemini","buckets":[{"name":"Daily","window":"1d","remaining_fraction":0.75,"reset_time":"2026-12-21T00:00:00Z"}]}]}}}"#).unwrap();
         let b = usage_bars(&v);
         assert_eq!(b[0]["used_percent"], 25.0);
+        assert_eq!(b[0]["left_percent"], 75.0);
         assert_eq!(b[0]["group"], "Gemini");
     }
 }

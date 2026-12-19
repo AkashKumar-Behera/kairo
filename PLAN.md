@@ -214,10 +214,80 @@ of a 2.3 s sentence; "Open Notepad" opened at +1.3 s from speech start, no model
 **Test:** `cargo test --workspace`, `npm run check`, MCP protocol tests per tool, e2e clips, and a real run of each
 part on this laptop (results in the Phase 3 report).
 
+### Phase 3.5 — Speed, polish and the owner's test findings (20 Dec 2026)
+
+From the owner's first real use of Phase 3. Starts when the owner says "proceed".
+
+**Done already**
+- [x] Accounts tab: each Antigravity account has its own folder and file sign-in (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE`), so
+      signing in elsewhere never signs Kairo out; Connect / Sign in / Use this / Rename / Remove; three accounts signed in
+- [x] Usage bars show what is LEFT ("22% left", "Resets in 13h 27m"), like the Antigravity app
+- [x] Start-up "state not managed" warning: the window asks again until the app core is ready
+
+**Speed (the main goal: daily commands without the brain)**
+- [x] Big local list (~150 sites, ~50 Hinglish app names; search on YouTube/Google/Amazon/…; keys like enter, new tab, back): popular sites (Instagram, Facebook, YouTube, …), many apps and common commands, with Hinglish
+      names; unknown names searched locally (Start menu, installed apps, bookmarks) before the brain
+- [x] Typing: "type …" writes into the focused box locally; "enter" separately
+- [~] Clicks: "first video" (`element_pick`, unit-tested; not yet tried on a live YouTube page), "fifth link", "press 5" run locally from the numbered element list
+- [~] Playwright: store page opened for the owner; Kairo leaves Playwright out until the extension is found. The "Playwright MCP Bridge" extension is NOT installed in Chrome or Brave (checked 20 Dec), which is
+      why the brain's Playwright attempts fail. Open its official store page, the owner clicks Add once, then connect
+      and test; until then the brain skips Playwright instead of trying it first
+- [x] Parallel work with the three accounts (e2e: 2 extra agents warm in ~8 s; "7 times 6 aur rust kya hai" ran on two agents): a light dispatcher splits "open X, open Y, then do Z" into tasks and gives
+      each to a free account's agent; tasks that depend on each other stay in order on one agent; tasks that move the
+      mouse, keyboard or focus run one at a time (one screen); independent ones (search, files, web) run together;
+      results joined into one short reply. The dispatcher only routes, it does not talk
+- [ ] Dictation (needs the owner's live mic, not tested by Kairo): Fast mode keeps local Whisper (it hears sentences while the owner is still talking). Test agy's
+      `/voice dictate` (writes what is said, does not speak) for Standard mode and plain dictation, and compare its
+      Hinglish accuracy with Whisper
+- [~] Brain: kept warm, shorter priming, Playwright skipped when missing; short prompt, tools preloaded, no failed Playwright attempt first
+- [~] Learned phrases replay (element_pick, app_close_all now replayable) from the diary (strengthen what exists)
+
+**Show mode (owner's idea, 20 Dec): Kairo works visibly, like a person, on a second display**
+- [~] An animated Kairo cursor (built; Settings → Show mode; not yet watched on screen) (its own overlay, not the real mouse) glides to the target in a human-like curve,
+      shows the click, then the action happens; e.g. "open Chrome": desktop → cursor moves to Chrome → click
+- [~] Runs on a second display: Settings → "Open apps on the second display" moves what Kairo opens there. Adding the Parsec virtual monitor itself is still the owner's step (Parsec app). Runs on a second, virtual display so the owner keeps using the laptop screen. Found: "Parsec Virtual Display
+      Adapter" is installed and working, but no virtual monitor is active now (only DISPLAY1 1536x864); Kairo adds or
+      uses it, opens/moves its windows there, and the owner can look at it any time
+- [x] Windows has ONE real mouse and keyboard: on the second display Kairo acts through UI Automation (press, type
+      without moving the real mouse) and only animates its own cursor; steps that truly need the real mouse say so,
+      take it briefly and give it back
+- [x] A Settings switch: Show mode on (animated, slower by ~0.5–1 s per step) or off (instant, default for Fast mode)
+
+**Speech**
+- [x] Correction list (+ owner's own `memory/corrections.md`) for words Whisper mishears ("uses"/"users" → "usage", "Cairo" → "Kairo")
+
+**Standard mode**
+- [~] Mic button starts the live call (needs the owner's live mic to confirm) at once (`/voice` live + duplex), no waiting, terminal never empty
+- [~] Red button sends Esc (F7 fallback; live call not tested by Kairo) (agy 1.6 hangs up with Esc)
+- [x] Settings: voice (speaker list read from agy, e.g. Arlo, Fola, Cleo) and reply language (Hinglish via instructions)
+- [x] Replies shown in the popup / bubble in both modes, also when another window is in front
+- [x] Chat mirror (e2e: one owner line, one reply): no duplicates, no hidden blocks (`<voice_instructions>`, `<talker_agent_context>`), no terminal
+      noise (token counts, tool lines, lone ">"), owner's lines never labelled "Kairo"
+- [x] Slash commands typed in Fast mode (/usage and "usage dikhao" work in Fast) go to agy as commands, not as plain text
+- [ ] Later: talk to agy through `agy acp` (structured protocol) instead of reading the screen
+
+**UI**
+- [x] Loading screen (e2e: account, agent, apps, mic steps) while the app starts and the agent connects: steps (app core, account check, agent, microphone)
+      with spinner / tick, the failing step in red with its reason, disappears when ready
+- [~] Settings page fills (looks right in the browser; check in the app) the window (bottom half was empty); usage panel pushes the chat down instead of covering it
+
+**Behaviour / memory**
+- [x] Persona (AGENTS.md §2b): "Who are you?" → "I'm Kairo" once; creator: "Google made Antigravity; Akash made it his own assistant, Kairo"
+- [x] Weather (AGENTS.md): open the search in Chrome first, then read the result aloud
+- [x] "Close all apps" (`app_close_all`) closes all apps (asks first when there is unsaved work)
+- [~] Brain waits for its tools (AGENTS.md rule) before answering (never "kairo-laptop is not available")
+
 ### Phase 4 — Vision + full test + build
 - [ ] `vision`: Ollama client; load model on session start, `keep_alive: 0` on stop
 - [ ] Screenshots RAM-only: capture → describe → keep text → drop pixels; ≤3 images, last ~10 texts
 - [ ] Use vision only when UI Automation returns too little
+- [ ] Screen watch (owner's design, 20 Dec 2026): local Qwen3-VL ~4B on the RTX 4050 (6 GB VRAM, 4-bit ~3 GB). When the
+      screen changes, wait ~0.5–1 s for it to settle, take ONE downscaled screenshot, describe it, keep the text in RAM
+      (no pixels kept, nothing on disk). "What is on the screen?" answers at once from the latest text. Not a live
+      stream (too heavy for the GPU). Measure the real time per screenshot on this laptop (hoped: 1–3 s)
+- [ ] Screen-watch button with an on/off indicator: the owner switches it on for coding or demos and off for games;
+      off = model unloaded, GPU free
+- [ ] Skip private screens (password fields, sign-in pages, banking) and never send screenshots off the laptop
 - [ ] End-to-end tests: voice → brain → laptop MCP; voice → browser MCP; vision describes the screen; Fast-mode
       latency numbers (speech start → action) written to the report
 - [ ] NSIS installer (`npm run tauri build`)
@@ -225,6 +295,27 @@ part on this laptop (results in the Phase 3 report).
 
 **Test:** `tests/` scripts drive each chain with recorded audio; check `ollama ps` is empty after a session ends;
 check no image file appears on disk during a session; install the NSIS build on this machine and run it.
+
+### Phase 3.75 — Kairo Remote: use Kairo from the iPad, Mac or another PC (owner's idea, 20 Dec 2026)
+
+Order agreed with the owner: Phase 3.5 → Phase 3.75 (Kairo Remote) → Phase 4 (vision). iPad install by sideloading
+(free Apple ID, re-install every 7 days): the owner does this already.
+
+Kairo keeps running on the home laptop. A Kairo client app on the iPad (or a Mac / Windows PC) talks to it over the
+network, e.g. from college: what the owner says or types there runs on the laptop, and the replies, chat and the
+virtual screen show in the client app.
+- [ ] Laptop side: a remote endpoint in Kairo (WebSocket) with the same commands and events the desktop window uses
+      (chat, voice text, status, usage, accounts, "asks"); paired devices only (a pairing code once, then a device key);
+      confirmations ("delete this file?") appear on the client and the safety rules stay on the laptop
+- [ ] Network: Tailscale (WireGuard inside, no router ports to open, works from college); reachable only inside the
+      owner's tailnet
+- [ ] Client app: the same React UI, built with Tauri v2 for iOS/iPadOS, macOS and Windows from one code base
+- [ ] Screen inside the app: the laptop streams Kairo's virtual display (hardware H.264 on the RTX 4050, WebRTC) to the
+      client; touch / mouse / keyboard on the client go back as input to that display only
+- [ ] Voice in the client: the iPad mic sends audio to the laptop's Whisper (or text from the iPad's own dictation)
+- [ ] Builds by GitHub Actions (macOS runner for iPad and Mac, Windows runner for Windows); not pushed anywhere until
+      the owner says so
+- [ ] iPad: unsigned build from Actions, the owner sideloads it
 
 ---
 

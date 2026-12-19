@@ -40,35 +40,197 @@ pub fn words(s: &str) -> Vec<String> {
         .collect()
 }
 
-/// Sites that open in the default browser by name. The owner's own list (`memory/sites.md`) is added on top.
+/// Sites that open in the default browser by name, with the short and Hinglish names people say. The owner's own
+/// list (`memory/sites.md`) is added on top and wins.
 pub const BUILTIN_SITES: &[(&str, &str)] = &[
     ("youtube", "https://www.youtube.com"),
+    ("you tube", "https://www.youtube.com"),
+    ("yt", "https://www.youtube.com"),
+    ("utube", "https://www.youtube.com"),
+    ("youtube music", "https://music.youtube.com"),
+    ("yt music", "https://music.youtube.com"),
     ("gmail", "https://mail.google.com"),
+    ("mail", "https://mail.google.com"),
+    ("g mail", "https://mail.google.com"),
+    ("email", "https://mail.google.com"),
     ("google", "https://www.google.com"),
     ("google drive", "https://drive.google.com"),
+    ("drive", "https://drive.google.com"),
     ("google docs", "https://docs.google.com"),
+    ("docs", "https://docs.google.com"),
+    ("google sheets", "https://sheets.google.com"),
+    ("sheets", "https://sheets.google.com"),
+    ("google slides", "https://slides.google.com"),
+    ("slides", "https://slides.google.com"),
+    ("google forms", "https://forms.google.com"),
     ("google calendar", "https://calendar.google.com"),
-    ("github", "https://github.com"),
-    ("chatgpt", "https://chatgpt.com"),
-    ("claude", "https://claude.ai"),
+    ("calendar", "https://calendar.google.com"),
+    ("google meet", "https://meet.google.com"),
+    ("meet", "https://meet.google.com"),
+    ("google photos", "https://photos.google.com"),
+    ("google keep", "https://keep.google.com"),
+    ("keep", "https://keep.google.com"),
+    ("google translate", "https://translate.google.com"),
+    ("translate", "https://translate.google.com"),
+    ("google news", "https://news.google.com"),
+    ("news", "https://news.google.com"),
+    ("google classroom", "https://classroom.google.com"),
+    ("classroom", "https://classroom.google.com"),
+    ("colab", "https://colab.research.google.com"),
+    ("google maps", "https://maps.google.com"),
+    ("maps", "https://maps.google.com"),
+    ("map", "https://maps.google.com"),
     ("gemini", "https://gemini.google.com"),
+    ("ai studio", "https://aistudio.google.com"),
+    ("chatgpt", "https://chatgpt.com"),
+    ("chat gpt", "https://chatgpt.com"),
+    ("claude", "https://claude.ai"),
+    ("perplexity", "https://www.perplexity.ai"),
+    ("deepseek", "https://chat.deepseek.com"),
+    ("copilot", "https://copilot.microsoft.com"),
+    ("grok", "https://grok.com"),
+    ("github", "https://github.com"),
+    ("git hub", "https://github.com"),
+    ("gitlab", "https://gitlab.com"),
+    ("stack overflow", "https://stackoverflow.com"),
+    ("stackoverflow", "https://stackoverflow.com"),
+    ("leetcode", "https://leetcode.com"),
+    ("leet code", "https://leetcode.com"),
+    ("geeksforgeeks", "https://www.geeksforgeeks.org"),
+    ("gfg", "https://www.geeksforgeeks.org"),
+    ("w3schools", "https://www.w3schools.com"),
+    ("mdn", "https://developer.mozilla.org"),
+    ("npm", "https://www.npmjs.com"),
+    ("crates", "https://crates.io"),
+    ("vercel", "https://vercel.com"),
+    ("netlify", "https://app.netlify.com"),
+    ("cloudflare", "https://dash.cloudflare.com"),
+    ("hostinger", "https://hpanel.hostinger.com"),
+    ("hugging face", "https://huggingface.co"),
+    ("huggingface", "https://huggingface.co"),
+    ("kaggle", "https://www.kaggle.com"),
+    ("codeforces", "https://codeforces.com"),
+    ("hackerrank", "https://www.hackerrank.com"),
     ("instagram", "https://www.instagram.com"),
+    ("insta", "https://www.instagram.com"),
     ("facebook", "https://www.facebook.com"),
+    ("fb", "https://www.facebook.com"),
     ("linkedin", "https://www.linkedin.com"),
+    ("linked in", "https://www.linkedin.com"),
     ("twitter", "https://x.com"),
     ("x", "https://x.com"),
+    ("threads", "https://www.threads.net"),
+    ("snapchat", "https://web.snapchat.com"),
+    ("pinterest", "https://www.pinterest.com"),
+    ("reddit", "https://www.reddit.com"),
+    ("quora", "https://www.quora.com"),
+    ("medium", "https://medium.com"),
+    ("discord", "https://discord.com/app"),
+    ("telegram web", "https://web.telegram.org"),
+    ("whatsapp web", "https://web.whatsapp.com"),
+    ("outlook", "https://outlook.live.com"),
     ("netflix", "https://www.netflix.com"),
+    ("prime video", "https://www.primevideo.com"),
+    ("amazon prime", "https://www.primevideo.com"),
+    ("hotstar", "https://www.hotstar.com"),
+    ("jio hotstar", "https://www.hotstar.com"),
+    ("jiohotstar", "https://www.hotstar.com"),
+    ("jio cinema", "https://www.hotstar.com"),
+    ("sony liv", "https://www.sonyliv.com"),
+    ("zee5", "https://www.zee5.com"),
+    ("twitch", "https://www.twitch.tv"),
+    ("spotify web", "https://open.spotify.com"),
+    ("jiosaavn", "https://www.jiosaavn.com"),
+    ("gaana", "https://gaana.com"),
+    ("wynk", "https://wynk.in"),
     ("amazon", "https://www.amazon.in"),
     ("flipkart", "https://www.flipkart.com"),
-    ("whatsapp web", "https://web.whatsapp.com"),
+    ("myntra", "https://www.myntra.com"),
+    ("meesho", "https://www.meesho.com"),
+    ("ajio", "https://www.ajio.com"),
+    ("nykaa", "https://www.nykaa.com"),
+    ("zomato", "https://www.zomato.com"),
+    ("swiggy", "https://www.swiggy.com"),
+    ("blinkit", "https://blinkit.com"),
+    ("zepto", "https://www.zeptonow.com"),
+    ("bigbasket", "https://www.bigbasket.com"),
+    ("irctc", "https://www.irctc.co.in"),
+    ("makemytrip", "https://www.makemytrip.com"),
+    ("uber", "https://m.uber.com"),
+    ("ola", "https://www.olacabs.com"),
+    ("cricbuzz", "https://www.cricbuzz.com"),
+    ("cricinfo", "https://www.espncricinfo.com"),
     ("wikipedia", "https://www.wikipedia.org"),
-    ("reddit", "https://www.reddit.com"),
+    ("wiki", "https://www.wikipedia.org"),
+    ("udemy", "https://www.udemy.com"),
+    ("coursera", "https://www.coursera.org"),
+    ("khan academy", "https://www.khanacademy.org"),
+    ("nptel", "https://nptel.ac.in"),
     ("notion", "https://www.notion.so"),
     ("figma", "https://www.figma.com"),
     ("canva", "https://www.canva.com"),
-    ("spotify web", "https://open.spotify.com"),
-    ("google maps", "https://maps.google.com"),
-    ("maps", "https://maps.google.com"),
+    ("trello", "https://trello.com"),
+    ("speedtest", "https://www.speedtest.net"),
+    ("speed test", "https://www.speedtest.net"),
+    ("fast", "https://fast.com"),
+];
+
+/// Spoken names for installed apps (spoken -> words of the app's real name). Used only when that app is installed;
+/// the owner's `memory/apps.md` wins.
+pub const BUILTIN_ALIASES: &[(&str, &str)] = &[
+    ("vs code", "Visual Studio Code"),
+    ("vscode", "Visual Studio Code"),
+    ("code", "Visual Studio Code"),
+    ("file explorer", "File Explorer"),
+    ("explorer", "File Explorer"),
+    ("files", "File Explorer"),
+    ("my computer", "File Explorer"),
+    ("this pc", "File Explorer"),
+    ("file manager", "File Explorer"),
+    ("cmd", "Command Prompt"),
+    ("command prompt", "Command Prompt"),
+    ("terminal", "Terminal"),
+    ("powershell", "Windows PowerShell"),
+    ("task manager", "Task Manager"),
+    ("control panel", "Control Panel"),
+    ("settings", "Settings"),
+    ("setting", "Settings"),
+    ("calculator", "Calculator"),
+    ("calc", "Calculator"),
+    ("camera", "Camera"),
+    ("photos", "Photos"),
+    ("gallery", "Photos"),
+    ("clock", "Clock"),
+    ("alarm", "Clock"),
+    ("paint", "Paint"),
+    ("snipping tool", "Snipping Tool"),
+    ("screenshot tool", "Snipping Tool"),
+    ("word", "Word"),
+    ("excel", "Excel"),
+    ("powerpoint", "PowerPoint"),
+    ("ppt", "PowerPoint"),
+    ("edge", "Microsoft Edge"),
+    ("browser", "Google Chrome"),
+    ("chrome", "Google Chrome"),
+    ("crome", "Google Chrome"),
+    ("krome", "Google Chrome"),
+    ("brave", "Brave"),
+    ("store", "Microsoft Store"),
+    ("play store", "Microsoft Store"),
+    ("whatsapp", "WhatsApp"),
+    ("whats app", "WhatsApp"),
+    ("telegram", "Telegram"),
+    ("spotify", "Spotify"),
+    ("music", "Spotify"),
+    ("gaane", "Spotify"),
+    ("antigravity", "Antigravity"),
+    ("anti gravity", "Antigravity"),
+    ("claude app", "Claude"),
+    ("notepad", "Notepad"),
+    ("note pad", "Notepad"),
+    ("obs", "OBS Studio"),
+    ("steam", "Steam"),
+    ("vlc", "VLC media player"),
 ];
 
 #[derive(Debug, Clone, Default)]
@@ -138,6 +300,12 @@ impl AppIndex {
         match self.resolve_app(&sw) {
             Resolve::None => {}
             other => return other,
+        }
+        // built-in spoken names ("vs code", "files", "crome"), only for apps that are installed
+        if let Some((_, target)) = BUILTIN_ALIASES.iter().find(|(a, _)| words(a).join(" ") == joined)
+            && let Resolve::App { app, .. } = self.resolve_app(&words(target))
+        {
+            return Resolve::App { app, longer_exists: false };
         }
         if let Some((n, u)) = self.sites.iter().find(|(n, _)| words(n).join(" ") == joined) {
             return Resolve::Site { name: n.clone(), url: u.clone() };
@@ -352,6 +520,7 @@ pub fn window_is(app: &App, w: &crate::win::Win) -> bool {
 pub fn open_app(app: &App) -> Result<String, String> {
     if let Some(w) = crate::win::list().into_iter().find(|w| window_is(app, w)) {
         crate::win::focus(w.hwnd)?;
+        crate::show::place(w.hwnd);
         return Ok(format!("{} was already open; it is now in front.", app.name));
     }
     let before: Vec<isize> = crate::win::list().iter().map(|w| w.hwnd).collect();
@@ -370,6 +539,7 @@ pub fn open_app(app: &App) -> Result<String, String> {
     // give the window a moment to finish showing, then make sure it is in front
     std::thread::sleep(std::time::Duration::from_millis(150));
     crate::win::focus(w.hwnd)?;
+    crate::show::place(w.hwnd);
     Ok(format!("Opened {}; its window is in front.", app.name))
 }
 
@@ -389,6 +559,7 @@ pub fn open_url(url: &str) -> Result<String, String> {
     match w {
         Some(w) => {
             crate::win::focus(w.hwnd)?;
+            crate::show::place(w.hwnd);
             let seen = w.title.to_lowercase().contains(&site);
             Ok(if seen {
                 format!("Opened {host}; the browser is in front.")

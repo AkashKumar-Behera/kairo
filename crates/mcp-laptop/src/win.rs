@@ -219,6 +219,18 @@ pub fn maximize(hwnd: isize) -> Result<(), String> {
     if info(hwnd).map(|i| i.maximized).unwrap_or(false) { Ok(()) } else { Err("the window did not maximise".into()) }
 }
 
+/// Moves a window onto the monitor `r` ([left, top, right, bottom]) and maximises it there.
+pub fn move_to(hwnd: isize, r: [i32; 4]) {
+    let h = hwnd as HWND;
+    // SAFETY: plain window calls on a window handle; a stale handle just fails.
+    unsafe {
+        ShowWindow(h, SW_RESTORE);
+        SetWindowPos(h, std::ptr::null_mut(), r[0] + 40, r[1] + 40, (r[2] - r[0]) * 3 / 4, (r[3] - r[1]) * 3 / 4, SWP_NOZORDER | SWP_NOACTIVATE);
+        ShowWindow(h, SW_MAXIMIZE);
+    }
+    std::thread::sleep(Duration::from_millis(120));
+}
+
 pub fn restore(hwnd: isize) -> Result<(), String> {
     post(hwnd, SW_RESTORE)?;
     focus(hwnd).map(|_| ())

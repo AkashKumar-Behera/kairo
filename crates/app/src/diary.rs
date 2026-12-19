@@ -105,6 +105,7 @@ pub fn replayable(tool: &str) -> bool {
         tool,
         "app_open" | "app_close" | "site_open" | "window_focus" | "window_minimize" | "window_maximize" | "window_restore"
             | "window_close" | "volume" | "volume_step" | "brightness" | "brightness_step" | "radio" | "key_press" | "file_open"
+            | "element_pick" | "app_close_all"
     )
 }
 

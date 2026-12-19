@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import { kairo, type Phase, type SessionState, type Settings, type Status, type UsageBar } from "./lib/kairo";
+import { kairo, type Phase, type SessionState, type Settings, type Status, type Step, type UsageBar } from "./lib/kairo";
 import { applyEvent, type Item, type LogLine } from "./lib/thread";
 import SessionView from "./views/SessionView";
+import AccountsView from "./views/AccountsView";
 import ActivityView from "./views/ActivityView";
 import SettingsView from "./views/SettingsView";
 
-type View = "session" | "activity" | "settings";
+type View = "session" | "accounts" | "activity" | "settings";
 
 const NAV: { id: View; label: string }[] = [
   { id: "session", label: "Session" },
+  { id: "accounts", label: "Accounts" },
   { id: "activity", label: "Activity" },
   { id: "settings", label: "Settings" },
 ];
@@ -27,22 +29,42 @@ export default function App() {
   const [mic, setMic] = useState({ live: false, muted: false });
   const [terminal, setTerminal] = useState("");
   const [usage, setUsage] = useState<UsageBar[] | null>(null);
+  const [steps, setSteps] = useState<Step[]>([]);
 
   useEffect(() => {
-    kairo.status().then(
-      (s) => {
-        setStatus(s);
-        setSession(s.session);
-        setPhase(s.phase);
-        setLine(s.text);
-      },
-      (e) => setError(String(e)),
-    );
+    // The app core registers its state at the end of start-up; the window can ask before that ("state not managed").
+    // Ask again for a few seconds before showing an error.
+    let alive = true;
+    const ask = (tries: number) =>
+      kairo.status().then(
+        (s) => {
+          if (!alive) return;
+          setError(null);
+          setStatus(s);
+          setSession(s.session);
+          setPhase(s.phase);
+          setLine(s.text);
+        },
+        (e) => {
+          if (!alive) return;
+          if (tries > 0) setTimeout(() => ask(tries - 1), 300);
+          else setError(String(e));
+        },
+      );
+    ask(40);
     let logId = 0;
     const off = kairo.onEvent((e) => {
       switch (e.type) {
         case "session":
           setSession(e.state);
+          if (e.state === "starting")
+            setSteps([
+              { id: "account", label: "Account", state: "wait", detail: "" },
+              { id: "agent", label: "Agent", state: "wait", detail: "" },
+              { id: "apps", label: "Installed apps", state: "wait", detail: "" },
+              { id: "mic", label: "Microphone", state: "wait", detail: "" },
+            ]);
+          if (e.state === "off") setSteps([]);
           if (e.state === "off") {
             setLevel(0);
             setAsks([]);
@@ -68,6 +90,12 @@ export default function App() {
         case "terminal":
           setTerminal(e.text);
           break;
+        case "step":
+          setSteps((l) => {
+            const next = { id: e.id, label: e.label, state: e.state, detail: e.detail };
+            return l.some((x) => x.id === e.id) ? l.map((x) => (x.id === e.id ? next : x)) : [...l, next];
+          });
+          break;
         case "usage":
           setUsage(e.bars);
           break;
@@ -82,6 +110,7 @@ export default function App() {
       }
     });
     return () => {
+      alive = false;
       off.then((f) => f());
     };
   }, []);
@@ -104,6 +133,15 @@ export default function App() {
 
   return (
     <div className="shell">
+      {!status && !error && (
+        <div className="boot" role="status" aria-live="polite">
+          <div className="boot-card">
+            <span className="spinner" aria-hidden />
+            <p className="boot-title">Starting Kairo</p>
+            <p className="muted small">Connecting to the app core…</p>
+          </div>
+        </div>
+      )}
       <aside className="sidebar">
         <div className="brand">
           <span className={`brand-mark${session === "on" ? " is-on" : ""}`} aria-hidden />
@@ -137,11 +175,15 @@ export default function App() {
               mic={mic}
               terminal={terminal}
               usage={usage}
+              steps={steps}
               onMic={() => kairo.mic()}
               onEnd={() => kairo.end()}
               onSend={send}
               onClear={() => setItems([])}
             />
+          )}
+          {view === "accounts" && (
+            <AccountsView session={session} onSettings={(s) => setStatus((st) => (st ? { ...st, settings: s } : st))} />
           )}
           {view === "activity" && <ActivityView logs={logs} onClear={() => setLogs([])} />}
           {view === "settings" && status && (

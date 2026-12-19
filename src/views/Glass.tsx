@@ -2,34 +2,63 @@ import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { kairo, type Element, type Phase } from "../lib/kairo";
 
-/** The status bubble while Kairo is minimised: what Kairo / Helium is doing now. Click-through, not in captures. */
+/** The bubble while Kairo's window is behind other windows: what Kairo is doing, and its replies (Fast: the brain's
+ *  answer; Standard: what Antigravity says). A reply stays ~10 s, then the live status returns. Click-through. */
 export function Bubble() {
   const [phase, setPhase] = useState<Phase>("idle");
-  const [text, setText] = useState("");
+  const [status, setStatus] = useState("");
+  const [reply, setReply] = useState("");
   useEffect(() => {
-    kairo.status().then((s) => {
-      setPhase(s.phase);
-      setText(s.text);
-    });
+    // the app core may not be ready yet when this window loads: ask again for a few seconds
+    let alive = true;
+    let timer = 0;
+    const ask = (tries: number) =>
+      kairo.status().then(
+        (s) => {
+          if (!alive) return;
+          setPhase(s.phase);
+          setStatus(s.text);
+        },
+        () => {
+          if (alive && tries > 0) setTimeout(() => ask(tries - 1), 300);
+        },
+      );
+    ask(40);
+    const say = (t: string) => {
+      setReply(t);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setReply(""), Math.min(20000, 6000 + t.length * 60));
+    };
+    let streaming = "";
     const off = kairo.onEvent((e) => {
       if (e.type === "status") {
         setPhase(e.phase);
-        setText(e.text);
-      } else if (e.type === "action") setText(e.text);
-      else if (e.type === "reply" && e.text) setText(e.text);
+        setStatus(e.text);
+      } else if (e.type === "action") setStatus(e.text);
+      else if (e.type === "reply_delta") {
+        streaming += e.delta;
+        say(streaming);
+      } else if (e.type === "reply") {
+        streaming = "";
+        if (e.text) say(e.text);
+      } else if (e.type === "mirror" && e.who !== "owner" && e.text) say(e.text);
       else if (e.type === "ask") {
         setPhase("acting");
-        setText(`Asking you: ${e.say}`);
+        say(`Asking you: ${e.say}`);
       }
     });
     return () => {
+      alive = false;
+      window.clearTimeout(timer);
       off.then((f) => f());
     };
   }, []);
   return (
-    <div className="bubble">
-      <span className={`bubble-dot dot-${phase}`} aria-hidden />
-      <span className="bubble-text">{text || "Kairo"}</span>
+    <div className="bubble-wrap">
+      <div className={`bubble${reply ? " has-reply" : ""}`}>
+        <span className={`bubble-dot dot-${phase}`} aria-hidden />
+        <span className="bubble-text">{reply || status || "Kairo"}</span>
+      </div>
     </div>
   );
 }
@@ -69,6 +98,33 @@ export function Overlay() {
           {it.n}
         </span>
       ))}
+    </div>
+  );
+}
+
+/** Show mode: Kairo's own cursor, gliding to what it is about to press (the real mouse stays with the owner). */
+export function Cursor() {
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const [click, setClick] = useState(0);
+  useEffect(() => {
+    const off = listen<{ x: number; y: number }>("cursor-move", (e) => {
+      setPos({ x: e.payload.x, y: e.payload.y });
+      // the press happens as the glide ends: show a small ring there
+      window.setTimeout(() => setClick((c) => c + 1), 480);
+    });
+    return () => {
+      off.then((f) => f());
+    };
+  }, []);
+  const dpr = window.devicePixelRatio || 1;
+  if (!pos) return null;
+  const style = { transform: `translate(${pos.x / dpr}px, ${pos.y / dpr}px)` };
+  return (
+    <div className="kcursor" style={style} aria-hidden>
+      <svg width="26" height="26" viewBox="0 0 24 24">
+        <path d="M3 2l7.5 19 2.6-7.9L21 10.5z" fill="#d97757" stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" />
+      </svg>
+      <span key={click} className="kcursor-ring" />
     </div>
   );
 }

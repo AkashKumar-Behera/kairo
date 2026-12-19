@@ -11,6 +11,8 @@ pub enum Intent {
     /// Show the numbers on the front window's controls.
     ShowNumbers,
     Undo,
+    /// "usage" / "usage dikhao" / "limit kitna bacha hai": the account's limits as bars.
+    Usage,
     /// "error" / "galat": the last action did not work.
     Error,
     Stop,
@@ -73,8 +75,39 @@ fn one(t: &str) -> Option<Intent> {
     if t == "undo" || t.starts_with("wapas karo") || t.starts_with("wapas kar do") || t == "undo that" || t == "undo last" || t == "pehle jaisa karo" {
         return Some(Intent::Undo);
     }
+    if t == "usage" || t == "/usage" || (ws.len() <= 5 && has(&ws, &["usage", "limit", "limits", "quota"]) && has(&ws, &["show", "dikhao", "dikha", "check", "kitna", "kitni", "batao", "bacha", "bachi", "left", "remaining", "mera", "meri", "my"])) {
+        return Some(Intent::Usage);
+    }
     if (has(&ws, &["numbers", "number", "numbering"]) && has(&ws, &["show", "dikhao", "dikha"])) || t == "numbers" {
         return Some(Intent::ShowNumbers);
+    }
+
+    // ---- close everything
+    if matches!(t, "close all apps" | "close all" | "close everything" | "sab band karo" | "sab apps band karo" | "saare apps band karo" | "sare apps band karo" | "sab kuch band karo" | "all apps band karo" | "close all windows") {
+        return Some(Intent::Calls(vec![c("app_close_all", json!({}))]));
+    }
+    // ---- keys said on their own
+    match t {
+        "enter" | "press enter" | "enter dabao" | "enter karo" | "enter press karo" => return Some(Intent::Calls(vec![c("key_press", json!({ "keys": "enter" }))])),
+        "back" | "go back" | "peeche jao" | "wapas jao" | "back jao" => return Some(Intent::Calls(vec![c("key_press", json!({ "keys": "alt+left" }))])),
+        "new tab" | "naya tab" | "new tab kholo" | "naya tab kholo" => return Some(Intent::Calls(vec![c("key_press", json!({ "keys": "ctrl+t" }))])),
+        "close tab" | "tab band karo" | "ye tab band karo" => return Some(Intent::Calls(vec![c("key_press", json!({ "keys": "ctrl+w" }))])),
+        "refresh" | "reload" | "refresh karo" | "reload karo" => return Some(Intent::Calls(vec![c("key_press", json!({ "keys": "f5" }))])),
+        "copy" | "copy karo" => return Some(Intent::Calls(vec![c("key_press", json!({ "keys": "ctrl+c" }))])),
+        "paste" | "paste karo" => return Some(Intent::Calls(vec![c("key_press", json!({ "keys": "ctrl+v" }))])),
+        "select all" | "sab select karo" => return Some(Intent::Calls(vec![c("key_press", json!({ "keys": "ctrl+a" }))])),
+        "save" | "save karo" => return Some(Intent::Calls(vec![c("key_press", json!({ "keys": "ctrl+s" }))])),
+        "full screen" | "fullscreen" | "full screen karo" => return Some(Intent::Calls(vec![c("key_press", json!({ "keys": "f11" }))])),
+        "desktop" | "show desktop" | "desktop dikhao" | "sab minimize karo" | "minimize all" => return Some(Intent::Calls(vec![c("key_press", json!({ "keys": "win+d" }))])),
+        "screenshot" | "screenshot lo" | "take screenshot" => return Some(Intent::Calls(vec![c("key_press", json!({ "keys": "win+shift+s" }))])),
+        "lock" | "lock karo" | "laptop lock karo" | "lock screen" => return Some(Intent::Calls(vec![c("key_press", json!({ "keys": "win+l" }))])),
+        _ => {}
+    }
+    if let Some(i) = search(t) {
+        return Some(i);
+    }
+    if let Some(i) = ordinal(&ws) {
+        return Some(i);
     }
 
     // ---- press N
@@ -231,10 +264,128 @@ fn window_call(tool: &str, target: &str) -> Call {
     c(tool, json!({ "query": target }))
 }
 
+/// "type hello world" / "likho kal milte hain" / "hello world type karo": the owner's own words, typed as said
+/// (case and punctuation kept). Never used for passwords: the owner types those.
+fn typing(text: &str) -> Option<String> {
+    let t = text.trim().trim_end_matches(['.', '!']);
+    let low = t.to_lowercase();
+    for p in ["type ", "likho ", "likh do ", "write ", "type karo "] {
+        if low.starts_with(p) && t.len() > p.len() {
+            return Some(t[p.len()..].trim().to_string());
+        }
+    }
+    for p in [" type karo", " type kar do", " likho", " likh do"] {
+        if low.ends_with(p) && t.len() > p.len() {
+            return Some(t[..t.len() - p.len()].trim().to_string());
+        }
+    }
+    None
+}
+
+/// Search URL for a site name, `{}` = the query.
+fn search_url(site: &str) -> Option<&'static str> {
+    Some(match site {
+        "youtube" | "you tube" | "yt" => "https://www.youtube.com/results?search_query={}",
+        "google" | "" => "https://www.google.com/search?q={}",
+        "amazon" => "https://www.amazon.in/s?k={}",
+        "flipkart" => "https://www.flipkart.com/search?q={}",
+        "wikipedia" | "wiki" => "https://en.wikipedia.org/w/index.php?search={}",
+        "github" => "https://github.com/search?q={}",
+        "maps" | "google maps" | "map" => "https://www.google.com/maps/search/{}",
+        "spotify" => "https://open.spotify.com/search/{}",
+        "reddit" => "https://www.reddit.com/search/?q={}",
+        "myntra" => "https://www.myntra.com/{}",
+        "stackoverflow" | "stack overflow" => "https://stackoverflow.com/search?q={}",
+        "images" | "image" | "photos" => "https://www.google.com/search?tbm=isch&q={}",
+        "news" => "https://news.google.com/search?q={}",
+        _ => return None,
+    })
+}
+
+fn encode(q: &str) -> String {
+    q.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            b' ' => "+".into(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// "youtube pe lofi search karo", "search lofi on youtube", "google karo weather delhi", "amazon par headphones dhundo".
+fn search(t: &str) -> Option<Intent> {
+    let ws: Vec<&str> = t.split(' ').collect();
+    let verbs = ["search", "dhundo", "dhoondo", "khojo", "sarch"];
+    let mut v: Vec<&str> = ws.clone();
+    while v.last().is_some_and(|w| ["karo", "kar", "do", "kardo", "please"].contains(w)) {
+        v.pop();
+    }
+    let (site, query): (String, String) = if v.first().is_some_and(|w| verbs.contains(w)) {
+        // search [for] X [on|in|pe Y]
+        let mut rest = &v[1..];
+        if rest.first() == Some(&"for") {
+            rest = &rest[1..];
+        }
+        match rest.iter().rposition(|w| ["on", "in", "pe", "par", "per"].contains(w)) {
+            Some(i) if i + 1 < rest.len() && search_url(&rest[i + 1..].join(" ")).is_some() => (rest[i + 1..].join(" "), rest[..i].join(" ")),
+            _ => (String::new(), rest.join(" ")),
+        }
+    } else if v.last().is_some_and(|w| verbs.contains(w)) {
+        // [Y pe] X search (karo)
+        let body = &v[..v.len() - 1];
+        match body.iter().position(|w| ["pe", "par", "per", "mein", "me"].contains(w)) {
+            Some(i) if i > 0 && search_url(&body[..i].join(" ")).is_some() => (body[..i].join(" "), body[i + 1..].join(" ")),
+            _ => (String::new(), body.join(" ")),
+        }
+    } else if v.len() >= 2 && ["google", "youtube"].contains(&v[0]) && !["kholo", "open", "kolo", "khol"].iter().any(|o| v.contains(o)) {
+        // "google weather delhi" / "youtube lofi songs"
+        (v[0].to_string(), v[1..].join(" ").trim_start_matches("karo ").to_string())
+    } else {
+        return None;
+    };
+    let query = query.trim().to_string();
+    if query.is_empty() {
+        return None;
+    }
+    let url = search_url(&site)?.replace("{}", &encode(&query));
+    Some(Intent::Calls(vec![c("site_open", json!({ "target": url }))]))
+}
+
+/// "pehla video chalao", "click the second link", "teesra result kholo", "play first video".
+fn ordinal(ws: &[&str]) -> Option<Intent> {
+    const ORD: &[(&[&str], i64)] = &[
+        (&["first", "pehla", "pehli", "pahla", "pahli", "1st"], 1),
+        (&["second", "doosra", "dusra", "doosri", "dusri", "2nd"], 2),
+        (&["third", "teesra", "tisra", "teesri", "tisri", "3rd"], 3),
+        (&["fourth", "chautha", "chauthi", "4th"], 4),
+        (&["fifth", "paanchva", "panchva", "panchvi", "5th"], 5),
+        (&["last", "aakhri", "akhri"], -1),
+    ];
+    let nth = ORD.iter().find(|(w, _)| has(ws, w)).map(|(_, n)| *n)?;
+    let what = if has(ws, &["video", "videos", "vdo"]) {
+        "video"
+    } else if has(ws, &["link", "result", "results", "song", "gaana", "post", "article"]) {
+        "link"
+    } else if has(ws, &["button"]) {
+        "button"
+    } else if has(ws, &["tab"]) {
+        "tab"
+    } else {
+        return None;
+    };
+    if ws.len() > 6 || nth < 1 {
+        return None;
+    }
+    Some(Intent::Calls(vec![c("element_pick", json!({ "what": what, "nth": nth }))]))
+}
+
 /// Understands the whole sentence or nothing. "and" / "aur" / "phir" / "then" join several commands.
 pub fn route(text: &str, stop_words: &[String]) -> Option<Intent> {
     if is_stop(text, stop_words) {
         return Some(Intent::Stop);
+    }
+    if let Some(words) = typing(text) {
+        return Some(Intent::Calls(vec![c("type_text", json!({ "text": words }))]));
     }
     let t = crate::diary::normalize(text);
     if t.is_empty() {
@@ -303,16 +454,37 @@ mod tests {
     }
 
     #[test]
+    fn typing_search_and_ordinals() {
+        assert_eq!(calls("type Hello World, kal milte hain"), vec![("type_text".into(), json!({ "text": "Hello World, kal milte hain" }))]);
+        assert_eq!(calls("Kal milte hain type karo."), vec![("type_text".into(), json!({ "text": "Kal milte hain" }))]);
+        assert_eq!(calls("youtube pe lofi songs search karo"), vec![("site_open".into(), json!({ "target": "https://www.youtube.com/results?search_query=lofi+songs" }))]);
+        assert_eq!(calls("search rust tutorial on youtube"), vec![("site_open".into(), json!({ "target": "https://www.youtube.com/results?search_query=rust+tutorial" }))]);
+        assert_eq!(calls("weather delhi search karo"), vec![("site_open".into(), json!({ "target": "https://www.google.com/search?q=weather+delhi" }))]);
+        assert_eq!(calls("google weather in delhi"), vec![("site_open".into(), json!({ "target": "https://www.google.com/search?q=weather+in+delhi" }))]);
+        assert_eq!(calls("amazon par headphones dhundo"), vec![("site_open".into(), json!({ "target": "https://www.amazon.in/s?k=headphones" }))]);
+        assert_eq!(calls("pehla video chalao"), vec![("element_pick".into(), json!({ "what": "video", "nth": 1 }))]);
+        assert_eq!(calls("click the second link"), vec![("element_pick".into(), json!({ "what": "link", "nth": 2 }))]);
+        assert_eq!(calls("enter dabao"), vec![("key_press".into(), json!({ "keys": "enter" }))]);
+        assert_eq!(calls("new tab"), vec![("key_press".into(), json!({ "keys": "ctrl+t" }))]);
+        assert_eq!(calls("sab apps band karo"), vec![("app_close_all".into(), json!({}))]);
+        assert!(route("google kholo", &[]).is_some_and(|i| matches!(i, Intent::Calls(ref v) if v[0].tool == "app_open")));
+    }
+
+    #[test]
     fn special_intents_and_unknowns() {
         assert_eq!(route("wapas karo", &[]), Some(Intent::Undo));
         assert_eq!(route("error", &[]), Some(Intent::Error));
         assert_eq!(route("galat hai", &[]), Some(Intent::Error));
         assert_eq!(route("numbers dikhao", &[]), Some(Intent::ShowNumbers));
+        assert_eq!(route("usage dikhao", &[]), Some(Intent::Usage));
+        assert_eq!(route("mera limit kitna bacha hai", &[]), Some(Intent::Usage));
         assert_eq!(route("Kairo stop!", &["kairo stop".into()]), Some(Intent::Stop));
         assert_ne!(route("stop the music", &["kairo stop".into()]), Some(Intent::Stop));
         assert_eq!(route("ruko ruko", &["ruko ruko".into()]), Some(Intent::Stop));
         assert_eq!(route("what is the capital of France", &[]), None);
-        assert_eq!(route("open chrome and search for cats", &[]), None, "half-understood goes to the brain");
+        // both halves are understood now: open Chrome, then a Google search, no brain
+        assert_eq!(calls("open chrome and search for cats").len(), 2);
+        assert_eq!(route("open chrome and tell me a joke about cats", &[]), None, "half-understood goes to the brain");
         assert_eq!(yes_no("haan kar do"), Some(true));
         assert_eq!(yes_no("Go ahead."), Some(true));
         assert_eq!(yes_no("nahi"), Some(false));

@@ -13,6 +13,7 @@ use crate::diary::{Call, Diary, replayable};
 use crate::fastpath;
 use crate::hub::Hub;
 use crate::pipe::StopSwitch;
+use crate::fixes;
 use crate::router::{self, Intent};
 use crate::settings::Settings;
 use crate::standard::{self, Standard};
@@ -53,6 +54,8 @@ pub enum UiEvent {
     Mirror { who: String, text: String, voice: bool },
     Usage { bars: Vec<Value>, raw: Value },
     Panel { cmd: String, text: String },
+    /// One start-up step for the loading screen: id = account | agent | apps | mic; state = run | ok | fail.
+    Step { id: &'static str, label: String, state: &'static str, detail: String },
 }
 
 pub type Emit = Arc<dyn Fn(UiEvent) + Send + Sync>;
@@ -83,8 +86,18 @@ struct PendingLearn {
     at: Instant,
 }
 
+/// An extra agent on another signed-in account (Fast mode, parallel work).
+struct Worker {
+    account: String,
+    label: String,
+    brain: Brain,
+    ready: bool,
+    busy: bool,
+}
+
 struct Inner {
     state: State,
+    workers: Vec<Worker>,
     /// Bumped on every start/stop, so callbacks from an older session are ignored.
     generation: u64,
     /// The backend chosen when this session started.
@@ -130,24 +143,28 @@ pub struct Snapshot {
 
 const PRIMING: &str = "Kairo session started. You are Kairo's brain: follow AGENTS.md in this folder. Every next message \
 is one spoken command from the owner, turned into text by speech recognition (small mis-hearings happen; Hinglish is \
-written in Roman letters). Act with the kairo-laptop tools first, playwright for pages in the owner's browser. Never use \
-run_command or Start-Process to open apps, sites or files. Answer in one short line. Reply now with exactly: ready";
+written in Roman letters). Act with the kairo-laptop tools first; playwright only if its tools are listed for you. Never use \
+run_command or Start-Process to open apps, sites or files. You are Kairo; answer in one short line in the reply \
+language from memory/profile.md (default Hinglish in Roman letters). Reply now with exactly: ready";
 
 pub fn agy_home(workspace: &Path) -> PathBuf {
     workspace.join("memory").join("session").join("agy-home")
 }
 
-/// The agy setup Kairo uses: its own profile folder (only Kairo's MCP servers), Helium at low effort, and the
-/// control pipe + stop event for the MCP server.
-pub fn brain_config(workspace: &Path) -> BrainConfig {
-    BrainConfig {
-        home: Some(agy_home(workspace)),
-        env: vec![
-            ("KAIRO_CONTROL".into(), crate::pipe::pipe_name()),
-            ("KAIRO_STOP_EVENT".into(), crate::pipe::stop_event_name()),
-        ],
-        ..BrainConfig::default()
-    }
+/// The agy setup Kairo uses: the chosen account's profile folder (only Kairo's MCP servers), Helium at low effort,
+/// and the control pipe + stop event for the MCP server.
+pub fn brain_config(workspace: &Path, account: &str) -> BrainConfig {
+    let mut env = vec![
+        ("KAIRO_CONTROL".into(), crate::pipe::pipe_name()),
+        ("KAIRO_STOP_EVENT".into(), crate::pipe::stop_event_name()),
+    ];
+    env.extend(crate::accounts::env(account));
+    BrainConfig { home: Some(crate::accounts::home(workspace, account)), env, ..BrainConfig::default() }
+}
+
+/// The account to use: the chosen one if it is still connected, otherwise main.
+pub fn active_account(s: &Settings) -> String {
+    if s.account != crate::accounts::MAIN && s.accounts.iter().any(|a| a.id == s.account) { s.account.clone() } else { crate::accounts::MAIN.into() }
 }
 
 impl Session {
@@ -167,6 +184,7 @@ impl Session {
             standard_mode: false,
             voice: None,
             brain: None,
+            workers: Vec::new(),
             standard: None,
             priming: false,
             index: None,
@@ -212,6 +230,23 @@ impl Session {
         let old = self.hub.settings();
         self.mode.set(s.mode);
         self.hub.set_settings(s.clone());
+        if old.reply_language != s.reply_language {
+            s.write_language();
+        }
+        // a new voice takes effect at the next live start (agy saves it in its own settings)
+        if (old.voice_speaker != s.voice_speaker || old.voice_duplex != s.voice_duplex)
+            && let Some(st) = self.standard()
+            && !st.voice().live
+        {
+            let (sp, dx) = (s.voice_speaker.clone(), s.voice_duplex);
+            std::thread::spawn(move || {
+                let _ = st.type_message(&format!("/voice duplex {}", if dx { "on" } else { "off" }));
+                if !sp.is_empty() {
+                    std::thread::sleep(Duration::from_millis(400));
+                    let _ = st.type_message(&format!("/voice speaker {sp}"));
+                }
+            });
+        }
         let running = matches!(self.lock().state, State::On | State::Starting);
         if running && (old.mode != s.mode || old.speech != s.speech || old.mic != s.mic) {
             let me = self.clone();
@@ -270,11 +305,28 @@ impl Session {
 
     fn bring_up(&self, generation: u64, settings: Settings) {
         let ws = settings.workspace.clone();
-        let cfg = brain_config(&ws);
-        if let Err(e) = kairo_brain::prepare_profile(&agy_home(&ws), &ws) {
+        let account = active_account(&settings);
+        let cfg = brain_config(&ws, &account);
+        if let Err(e) = kairo_brain::prepare_profile(&crate::accounts::home(&ws, &account), &ws) {
             self.log("error", e);
         }
         crate::write_mcp_config(&ws, &settings);
+        settings.write_language();
+        let label = crate::accounts::list(&settings.accounts).into_iter().find(|a| a.id == account).map(|a| a.label).unwrap_or(account.clone());
+        (self.emit)(UiEvent::Step { id: "account", label: format!("Checking {label}"), state: "run", detail: String::new() });
+        // a signed-out account would leave agy on its sign-in screen: say so plainly instead of hanging
+        match crate::accounts::signed_in(&ws, &account) {
+            Ok(true) => (self.emit)(UiEvent::Step { id: "account", label: format!("{label} signed in"), state: "ok", detail: String::new() }),
+            Ok(false) => {
+                (self.emit)(UiEvent::Step { id: "account", label: format!("{label} is not signed in"), state: "fail", detail: "Open Accounts and press Sign in. Local commands still work.".into() });
+                (self.emit)(UiEvent::Notice {
+                    text: format!("{label} is not signed in to Antigravity."),
+                    detail: "Open Accounts and press Sign in (your browser opens; Kairo never sees the password). Local commands still work.".into(),
+                });
+            }
+            Err(e) => (self.emit)(UiEvent::Step { id: "account", label: format!("Could not check {label}"), state: "fail", detail: e }),
+        }
+        (self.emit)(UiEvent::Step { id: "agent", label: if self.lock().standard_mode { "Starting the Antigravity CLI".into() } else { "Starting the brain".into() }, state: "run", detail: String::new() });
         let standard_mode = self.lock().standard_mode;
 
         // 1. Fast: the warm agy process (cold start ~15 s happens now). Standard: the interactive CLI in a hidden terminal.
@@ -301,12 +353,23 @@ impl Session {
                         }
                         std::thread::sleep(Duration::from_millis(500));
                         // KAIRO_NO_LIVE=1 (tests): never open the microphone through agy
+                        if s.at_prompt() {
+                            (me.emit)(UiEvent::Step { id: "agent", label: "Antigravity CLI ready".into(), state: "ok", detail: String::new() });
+                        } else if me.current(generation).is_some() {
+                            (me.emit)(UiEvent::Step { id: "agent", label: "Antigravity CLI did not reach its prompt".into(), state: "fail", detail: "Open Show terminal to see what it is waiting for.".into() });
+                        }
                         if std::env::var_os("KAIRO_NO_LIVE").is_none() && me.current(generation).is_some() && s.at_prompt() && !s.voice().live {
-                            let _ = s.mic();
+                            let st = me.hub.settings();
+                            if let Err(e) = s.mic_with(Some(&st.voice_speaker), st.voice_duplex) {
+                                me.log("error", format!("Live call: {e}"));
+                            }
                         }
                     });
                 }
-                Err(e) => self.log("error", format!("Antigravity CLI terminal: {e}")),
+                Err(e) => {
+                    (self.emit)(UiEvent::Step { id: "agent", label: "Antigravity CLI did not start".into(), state: "fail", detail: e.clone() });
+                    self.log("error", format!("Antigravity CLI terminal: {e}"))
+                }
             }
         } else {
             let me = self.clone();
@@ -322,14 +385,22 @@ impl Session {
                         }
                         None => brain.stop(),
                     }
+                    if settings.parallel_agents {
+                        self.start_workers(generation, &settings, &account);
+                    }
                 }
-                Err(e) => self.log("error", format!("Brain: {e} (local commands and the diary still work)")),
+                Err(e) => {
+                    (self.emit)(UiEvent::Step { id: "agent", label: "The brain did not start".into(), state: "fail", detail: e.clone() });
+                    self.log("error", format!("Brain: {e} (local commands and the diary still work)"))
+                }
             }
         }
 
+        (self.emit)(UiEvent::Step { id: "apps", label: "Reading installed apps".into(), state: "run", detail: String::new() });
         // 2. App index: the cached list at once, then a fresh one in the background (also handed to the in-process tools).
         if let Some(idx) = kairo_mcp_laptop::load_index_cached(&ws) {
             kairo_mcp_laptop::set_index(idx.clone());
+            (self.emit)(UiEvent::Step { id: "apps", label: format!("{} apps known", idx.apps.len()), state: "ok", detail: String::new() });
             if let Some(mut g) = self.current(generation) {
                 g.index = Some(Arc::new(idx));
             }
@@ -341,15 +412,20 @@ impl Session {
                 kairo_mcp_laptop::save_index_cache(&ws2, &idx);
                 kairo_mcp_laptop::set_index(idx.clone());
                 let n = idx.apps.len();
+                (me.emit)(UiEvent::Step { id: "apps", label: format!("{n} apps known"), state: "ok", detail: String::new() });
                 if let Some(mut g) = me.current(generation) {
                     g.index = Some(Arc::new(idx));
                     drop(g);
                     me.log("info", format!("App index ready: {n} apps"));
                 }
             }
-            Err(e) => me.log("error", format!("App index: {e}")),
+            Err(e) => {
+                (me.emit)(UiEvent::Step { id: "apps", label: "Could not read installed apps".into(), state: "fail", detail: e.clone() });
+                me.log("error", format!("App index: {e}"))
+            }
         });
 
+        (self.emit)(UiEvent::Step { id: "mic", label: "Loading speech and the microphone".into(), state: "run", detail: String::new() });
         // 3. Voice: load Whisper and open the microphone.
         let me = self.clone();
         let mic = (!settings.mic.is_empty()).then(|| settings.mic.clone());
@@ -363,8 +439,14 @@ impl Session {
             return;
         }
         match voice {
-            Ok(v) => g.voice = Some(v),
-            Err(e) => self.status(&mut g, "error", format!("Voice unavailable: {e}. You can still type commands.")),
+            Ok(v) => {
+                g.voice = Some(v);
+                (self.emit)(UiEvent::Step { id: "mic", label: "Microphone ready".into(), state: "ok", detail: String::new() });
+            }
+            Err(e) => {
+                (self.emit)(UiEvent::Step { id: "mic", label: "Microphone unavailable".into(), state: "fail", detail: format!("{e}. You can still type commands.") });
+                self.status(&mut g, "error", format!("Voice unavailable: {e}. You can still type commands."))
+            }
         }
         g.state = State::On;
         let standard = g.standard_mode;
@@ -385,6 +467,9 @@ impl Session {
             g.generation += 1;
             g.index = None;
             self.status(&mut g, "stopping", "Stopping…");
+            for w in g.workers.drain(..) {
+                w.brain.stop();
+            }
             (g.voice.take(), g.brain.take(), g.standard.take(), g.learn.take())
         };
         self.commit_learn(learn);
@@ -423,9 +508,14 @@ impl Session {
             State::Starting | State::Stopping => {}
             State::On => match standard {
                 Some(s) => {
-                    if let Err(e) = s.mic() {
-                        self.log("error", e);
-                    }
+                    let st = self.hub.settings();
+                    // agy waits for its keys: off the caller's thread
+                    let me = self.clone();
+                    std::thread::spawn(move || {
+                        if let Err(e) = s.mic_with(Some(&st.voice_speaker), st.voice_duplex) {
+                            me.log("error", e);
+                        }
+                    });
                 }
                 None => {
                     let mut g = self.lock();
@@ -444,7 +534,9 @@ impl Session {
         let standard = self.lock().standard.clone();
         match standard {
             Some(s) if s.voice().live => {
-                let _ = s.end_call();
+                std::thread::spawn(move || {
+                    let _ = s.end_call();
+                });
             }
             _ => self.stop(),
         }
@@ -455,8 +547,9 @@ impl Session {
     }
 
     pub fn usage(&self) -> Result<(), String> {
-        let ws = self.settings().workspace;
-        let env = kairo_brain::agy_env(&brain_config(&ws), &ws);
+        let settings = self.settings();
+        let ws = settings.workspace.clone();
+        let env = kairo_brain::agy_env(&brain_config(&ws, &active_account(&settings)), &ws);
         let raw = standard::usage_json(&env, &ws)?;
         (self.emit)(UiEvent::Usage { bars: standard::usage_bars(&raw), raw });
         Ok(())
@@ -497,6 +590,15 @@ impl Session {
             (self.emit)(UiEvent::Level { value: v });
             return;
         }
+        // fix words Whisper often mishears ("Cairo stop" → "Kairo stop") before anything acts on them
+        let e = match e {
+            VoiceEvent::Partial { utt, text, stable, since_start } => {
+                let fx = self.corrections();
+                VoiceEvent::Partial { utt, text: fixes::fix(&text, &fx), stable: fixes::fix(&stable, &fx), since_start }
+            }
+            VoiceEvent::Final { utt, text, since_start } => VoiceEvent::Final { utt, text: fixes::fix(&text, &self.corrections()), since_start },
+            other => other,
+        };
         let Some(mut g) = self.current(generation) else { return };
         let standard = g.standard_mode;
         match e {
@@ -557,6 +659,22 @@ impl Session {
         }
     }
 
+    /// The owner's own corrections (`memory/corrections.md`), re-read when the file changes.
+    fn corrections(&self) -> Vec<(String, String)> {
+        static CACHE: std::sync::Mutex<Option<(std::time::SystemTime, Vec<(String, String)>)>> = std::sync::Mutex::new(None);
+        let f = self.hub.settings().workspace.join("memory").join("corrections.md");
+        let Ok(m) = std::fs::metadata(&f).and_then(|m| m.modified()) else { return vec![] };
+        let mut c = CACHE.lock().unwrap();
+        if let Some((t, v)) = c.as_ref()
+            && *t == m
+        {
+            return v.clone();
+        }
+        let v = fixes::parse(&std::fs::read_to_string(&f).unwrap_or_default());
+        *c = Some((m, v.clone()));
+        v
+    }
+
     /// Stop word or an answer to an open question. Returns true if `text` was one of them.
     fn stop_or_answer(&self, text: &str) -> bool {
         if router::is_stop(text, &self.stop_words()) {
@@ -589,6 +707,13 @@ impl Session {
             }
             return if text.starts_with('/') { self.slash(text) } else { s.type_message(text) };
         }
+        if text.trim_start().starts_with('/') {
+            drop(g);
+            if text.trim() == "/usage" {
+                return self.usage();
+            }
+            return Err("Slash commands are Antigravity CLI commands: switch to Standard mode to use them (/usage works in both).".into());
+        }
         g.typed += 1;
         let utt = g.typed;
         drop(g);
@@ -602,6 +727,15 @@ impl Session {
         match router::route(text, &self.stop_words()) {
             Some(Intent::Calls(c)) => {
                 self.run_calls(0, c, "local");
+                return Ok(());
+            }
+            Some(Intent::Usage) => {
+                let me = self.clone();
+                std::thread::spawn(move || {
+                    if let Err(e) = me.usage() {
+                        (me.emit)(UiEvent::Action { utt: 0, text: format!("Usage: {e}"), ms: 0, instant: true });
+                    }
+                });
                 return Ok(());
             }
             Some(Intent::Undo) => {
@@ -664,6 +798,15 @@ impl Session {
                 });
                 return;
             }
+            Some(Intent::Usage) => {
+                let me = self.clone();
+                std::thread::spawn(move || {
+                    if let Err(e) = me.usage() {
+                        (me.emit)(UiEvent::Action { utt, text: format!("Usage: {e}"), ms: 0, instant: true });
+                    }
+                });
+                return;
+            }
             Some(Intent::ShowNumbers) => {
                 let (hub, emit) = (self.hub.clone(), self.emit.clone());
                 std::thread::spawn(move || {
@@ -680,7 +823,12 @@ impl Session {
                 g.last_phrase = text.to_string();
                 // the instant path may already have opened the app/site of this sentence while it was spoken
                 if g.done.get(&utt).is_some_and(|d| !d.is_empty()) {
-                    c.retain(|x| !matches!(x.tool.as_str(), "app_open" | "site_open"));
+                    // (a search address is new work, keep it)
+                    c.retain(|x| match x.tool.as_str() {
+                        "app_open" => false,
+                        "site_open" => x.args["target"].as_str().is_some_and(|t| t.contains('?')),
+                        _ => true,
+                    });
                 }
                 drop(g);
                 self.run_calls(utt, c, "local");
@@ -706,6 +854,26 @@ impl Session {
             return;
         }
         let done: Vec<String> = g.done.get(&utt).map(|d| d.iter().map(|(_, l)| l.clone()).collect()).unwrap_or_default();
+        // independent parts ("X aur Y"): local ones run now, the rest go to free parallel agents; the main agent keeps
+        // whatever is left
+        let mut text = text.to_string();
+        let parts = crate::dispatch::split(&text);
+        if parts.len() > 1 && done.is_empty() {
+            let mut keep: Vec<String> = vec![];
+            for p in parts {
+                if let Some(Intent::Calls(c)) = router::route(&p, &self.stop_words()) {
+                    self.run_calls(utt, c, "local");
+                } else if keep.is_empty() || !self.to_worker(&mut g, utt, &p) {
+                    keep.push(p);
+                }
+            }
+            if keep.is_empty() {
+                self.status(&mut g, "listening", "Listening");
+                return;
+            }
+            text = keep.join(" and ");
+        }
+        let text = text.as_str();
         let mut msg = format!("[voice utt={utt} mode=fast final]\n{text}");
         if !done.is_empty() {
             msg.push_str(&format!("\n[Kairo already did this instantly; do not repeat it: {}]", done.join("; ")));
@@ -805,6 +973,78 @@ impl Session {
         }
     }
 
+    // ------------------------------------------------------------------ parallel agents
+
+    /// One warm agent per other signed-in account, started in the background (cold start ~15 s each).
+    fn start_workers(&self, generation: u64, settings: &Settings, main: &str) {
+        let ws = settings.workspace.clone();
+        let others: Vec<crate::accounts::Account> = crate::accounts::list(&settings.accounts).into_iter().filter(|a| a.id != main).collect();
+        for a in others {
+            let me = self.clone();
+            let ws = ws.clone();
+            std::thread::spawn(move || {
+                if !matches!(crate::accounts::signed_in(&ws, &a.id), Ok(true)) {
+                    return;
+                }
+                let cfg = brain_config(&ws, &a.id);
+                if let Err(e) = kairo_brain::prepare_profile(&crate::accounts::home(&ws, &a.id), &ws) {
+                    me.log("warn", format!("{}: {e}", a.label));
+                }
+                let me2 = me.clone();
+                let id = a.id.clone();
+                match Brain::start(&cfg, &ws, move |e| me2.on_worker(generation, &id, e)) {
+                    Ok(b) => {
+                        let _ = b.send(PRIMING);
+                        match me.current(generation) {
+                            Some(mut g) => g.workers.push(Worker { account: a.id.clone(), label: a.label.clone(), brain: b, ready: false, busy: true }),
+                            None => b.stop(),
+                        }
+                    }
+                    Err(e) => me.log("warn", format!("Parallel agent {}: {e}", a.label)),
+                }
+            });
+        }
+    }
+
+    fn on_worker(&self, generation: u64, account: &str, e: BrainEvent) {
+        let Some(mut g) = self.current(generation) else { return };
+        let Some(i) = g.workers.iter().position(|w| w.account == account) else { return };
+        match e {
+            BrainEvent::TurnDone { ok, response, seconds } => {
+                let label = g.workers[i].label.clone();
+                if !g.workers[i].ready {
+                    g.workers[i].ready = ok;
+                    g.workers[i].busy = false;
+                    drop(g);
+                    self.log("info", format!("Parallel agent ready: {label} ({seconds:.1} s)"));
+                    return;
+                }
+                g.workers[i].busy = false;
+                drop(g);
+                (self.emit)(UiEvent::Notice { text: format!("{label}: {}", response.trim()), detail: if ok { String::new() } else { "did not finish".into() } });
+            }
+            BrainEvent::Exited => {
+                let w = g.workers.remove(i);
+                drop(g);
+                self.log("warn", format!("Parallel agent {} stopped", w.label));
+            }
+            _ => {}
+        }
+    }
+
+    /// Gives `part` to an idle parallel agent. False when none is free (the main agent takes it).
+    fn to_worker(&self, g: &mut Inner, utt: u64, part: &str) -> bool {
+        let Some(w) = g.workers.iter_mut().find(|w| w.ready && !w.busy) else { return false };
+        let msg = format!("[voice utt={utt} mode=fast final · parallel part, other parts run on other agents]\n{part}");
+        if w.brain.send(&msg).is_ok() {
+            w.busy = true;
+            let label = w.label.clone();
+            (self.emit)(UiEvent::Action { utt, text: format!("{label} is doing: {part}"), ms: 0, instant: false });
+            return true;
+        }
+        false
+    }
+
     // ------------------------------------------------------------------ brain
 
     fn on_brain(&self, generation: u64, e: BrainEvent) {
@@ -834,6 +1074,7 @@ impl Session {
                 let seconds = g.turns.pop_front().map(|t| t.elapsed().as_secs_f64()).unwrap_or(agy_seconds);
                 if priming {
                     g.priming = false;
+                    (self.emit)(UiEvent::Step { id: "agent", label: format!("Brain ready ({seconds:.1} s)"), state: if ok { "ok" } else { "fail" }, detail: if ok { String::new() } else { response.chars().take(200).collect() } });
                     self.status(&mut g, "listening", format!("Ready · brain warm in {seconds:.1} s"));
                 } else {
                     if let Some((phrase, calls, failed)) = self.hub.end_turn()

@@ -9,6 +9,7 @@ pub mod control;
 pub mod fileindex;
 pub mod files;
 pub mod launch;
+pub mod show;
 pub mod system;
 pub mod undo;
 #[cfg(windows)]
@@ -47,6 +48,7 @@ fn tools() -> Value {
     json!([
         tool("laptop_health", "Check the Kairo laptop tools are running; also battery and RAM.", obj(json!({}), &[]), true),
         tool("app_open", "Open an installed app by the name the owner said (\"chrome\", \"notepad\", \"spotify\"), or bring it to the front if already open. Waits until its window is really in front.", obj(json!({ "name": s("app name as spoken") }), &["name"]), false),
+        tool("app_close_all", "Close every open app window politely (like clicking X on each), except Kairo itself. Windows asking to save stay open and are listed.", obj(json!({}), &[]), false),
         tool("app_close", "Close an app's windows politely (like clicking X). If it asks to save, says so and leaves it open.", obj(json!({ "name": s("app or window name") }), &["name"]), false),
         tool("app_list", "List installed apps whose name contains the query (all if empty).", obj(json!({ "query": s("part of a name") }), &[]), true),
         tool("site_open", "Open a web address (https://...) or a known site name (\"youtube\", \"gmail\") in the default browser and bring it to the front.", obj(json!({ "target": s("URL or site name") }), &["target"]), false),
@@ -58,6 +60,7 @@ fn tools() -> Value {
         tool("window_close", "Close a window politely (empty = the front window). If it shows a save dialog, it is left open and the owner is told.", obj(json!({ "query": s("title words, program, or empty") }), &[]), false),
         tool("screen_state", "What is on screen now: the front window, other open windows, and the last window changes. Read this before acting on 'this' or 'that window'.", obj(json!({}), &[]), true),
         tool("screen_elements", "Number the clickable controls of the front window (buttons, links, tabs, text boxes). The owner says 'press 5'; use element_press. Refresh after any window change.", obj(json!({}), &[]), true),
+        tool("element_pick", "Press the Nth video / link / result / button of the front window in reading order (\"first video\", \"second link\"). Content links only (titles), not menus.", obj(json!({ "what": s("video | link | result | button | tab"), "nth": n("1 = first") }), &["nth"]), false),
         tool("element_press", "Press numbered element N from the latest screen_elements list (invokes it, or clicks its centre).", obj(json!({ "n": n("element number") }), &["n"]), false),
         tool("element_type", "Type text into numbered element N (never passwords). submit=true presses Enter after.", obj(json!({ "n": n("element number"), "text": s("text"), "submit": b("press Enter after") }), &["n", "text"]), false),
         tool("mouse_click", "Click at screen pixel x,y (physical pixels). Prefer element_press when the control is numbered.", obj(json!({ "x": n("x"), "y": n("y"), "button": s("left|right|middle"), "double": b("double-click") }), &["x", "y"]), false),
@@ -272,6 +275,30 @@ fn run_tool_inner(name: &str, args: &Value) -> Outcome {
                 Err(e) => fail(e),
             }
         }
+        "app_close_all" => {
+            let mut closed = vec![];
+            let mut left = vec![];
+            for w in win::list() {
+                let exe = w.exe.to_lowercase();
+                if exe.ends_with("kairo.exe") || exe.ends_with("explorer.exe") && w.title.is_empty() || w.title.is_empty() {
+                    continue;
+                }
+                crate::control::check_stop().ok();
+                match win::close(w.hwnd, 2500) {
+                    Ok(true) => closed.push(w.title.clone()),
+                    _ => left.push(w.title.clone()),
+                }
+            }
+            if left.is_empty() {
+                done(format!("Closed {} windows.", closed.len()))
+            } else {
+                done(format!(
+                    "Closed {} windows. Still open (probably asking whether to save — ask the owner): {}",
+                    closed.len(),
+                    left.iter().map(|t| format!("\"{t}\"")).collect::<Vec<_>>().join(", ")
+                ))
+            }
+        }
         "app_list" => from(index(), |idx| {
             let q = a_str(args, "query").to_lowercase();
             let names: Vec<&str> = idx.apps.iter().filter(|a| q.is_empty() || a.name.to_lowercase().contains(&q)).map(|a| a.name.as_str()).collect();
@@ -320,6 +347,17 @@ fn run_tool_inner(name: &str, args: &Value) -> Outcome {
             Some(Err(e)) => fail(e),
             None => from(uia::scan(None), |e| done(uia::describe(&e))),
         },
+        "element_pick" => {
+            let what = match a_str(args, "what") {
+                "" => "video",
+                w => w,
+            };
+            let nth = a_i64(args, "nth").unwrap_or(1).max(1) as usize;
+            from(uia::scan(None), |e| match uia::pick(&e, what, nth) {
+                Some(n) => from(uia::press(n), done),
+                None => fail(format!("found no {what} number {nth} in \"{}\"", e.window)),
+            })
+        }
         "element_press" => {
             let n = a_i64(args, "n").unwrap_or(0) as usize;
             match control::call("press", json!({ "n": n })) {
@@ -341,6 +379,9 @@ fn run_tool_inner(name: &str, args: &Value) -> Outcome {
                 "" => "left",
                 b => b,
             };
+            if x >= 0 && y >= 0 {
+                show::point(x, y);
+            }
             from(input::click(x, y, button, a_bool(args, "double").unwrap_or(false)), |_| done(format!("Clicked {button} at {x},{y}.")))
         }
         "mouse_move" => {

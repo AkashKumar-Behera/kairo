@@ -19,6 +19,28 @@ export interface Settings {
   stop_words: string[];
   admin_allow: string[];
   browser: "extension" | "cdp";
+  accounts: Account[];
+  account: string;
+  voice_speaker: string;
+  voice_duplex: boolean;
+  reply_language: "hinglish" | "english" | "hindi";
+  parallel_agents: boolean;
+  show_mode: boolean;
+  work_display: "main" | "second";
+}
+
+export interface Account {
+  id: string;
+  label: string;
+}
+
+export interface AccountStatus {
+  id: string;
+  label: string;
+  active: boolean;
+  signed_in: boolean;
+  bars: UsageBar[];
+  error: string | null;
 }
 
 export interface Status {
@@ -40,12 +62,22 @@ export interface SlashCommand {
   description: string;
 }
 
+export type StepId = "account" | "agent" | "apps" | "mic";
+export interface Step {
+  id: StepId;
+  label: string;
+  state: "run" | "ok" | "fail" | "wait";
+  detail: string;
+}
+
 export interface UsageBar {
   group: string;
   name: string;
   description?: string;
   window?: string;
   used_percent: number | null;
+  /** what the Antigravity app shows ("22% left") */
+  left_percent?: number | null;
   resets?: string;
 }
 
@@ -70,6 +102,7 @@ export type UiEvent =
   | { type: "settings"; settings: Settings }
   | { type: "numbers"; window: string; items: Element[] }
   | { type: "notice"; text: string; detail: string }
+  | { type: "step"; id: StepId; label: string; state: "run" | "ok" | "fail"; detail: string }
   | { type: "mic"; live: boolean; muted: boolean }
   | { type: "terminal"; text: string }
   | { type: "mirror"; who: "owner" | "helium"; text: string; voice: boolean }
@@ -103,6 +136,14 @@ const browserStatus: Status = {
     stop_words: ["kairo stop", "stop stop", "ruko ruko", "bas bas"],
     admin_allow: [],
     browser: "extension",
+    accounts: [],
+    account: "main",
+    voice_speaker: "",
+    voice_duplex: true,
+    reply_language: "hinglish",
+    parallel_agents: true,
+    show_mode: false,
+    work_display: "main",
   },
 };
 
@@ -127,6 +168,13 @@ export const kairo = {
   undo: () => call<string>("undo_last", undefined, ""),
   overlayHide: () => call<void>("overlay_hide"),
   installAdmin: () => call<string>("install_admin_helper", undefined, ""),
+  accounts: () => call<AccountStatus[]>("accounts_list", undefined, []),
+  accountUsage: (id: string) => call<UsageBar[]>("account_usage", { id }, []),
+  accountConnect: (label: string) => call<Settings>("account_connect", { label }),
+  accountSignIn: (id: string) => call<void>("account_sign_in", { id }),
+  accountUse: (id: string) => call<Settings>("account_use", { id }),
+  accountRename: (id: string, label: string) => call<Settings>("account_rename", { id, label }),
+  accountRemove: (id: string) => call<Settings>("account_remove", { id }),
   onEvent: (cb: (e: UiEvent) => void): Promise<UnlistenFn> =>
     inApp ? listen<UiEvent>("kairo", (e) => cb(e.payload)) : Promise.resolve(() => {}),
 };
