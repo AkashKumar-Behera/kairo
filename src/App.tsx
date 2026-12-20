@@ -181,6 +181,11 @@ export default function App() {
               onMic={() => kairo.mic()}
               onEnd={() => kairo.end()}
               onLive={() => kairo.live()}
+              duplex={status?.settings.voice_duplex ?? false}
+              onDuplex={(on) => {
+                if (status) saveSettings({ ...status.settings, voice_duplex: on });
+                kairo.runSlash(`/voice duplex ${on ? "on" : "off"}`).catch(() => {});
+              }}
               onInterrupt={() => kairo.interrupt()}
               onStopSession={() => kairo.stop()}
               onSend={send}

@@ -140,7 +140,7 @@ const browserStatus: Status = {
     accounts: [],
     account: "main",
     voice_speaker: "",
-    voice_duplex: true,
+    voice_duplex: false,
     reply_language: "hinglish",
     parallel_agents: true,
     show_mode: false,

@@ -457,3 +457,14 @@ html.glass, html.glass body, html.glass #root { background: transparent !importa
 }
 .mute.is-muted { color: var(--error); border-color: rgba(208, 135, 112, 0.6); }
 @media (prefers-reduced-motion: reduce) { .live.is-live svg { animation: none; } }
+
+/* Full duplex toggle, shown during agy's live call */
+.duplex {
+  flex: none; height: 30px; padding: 0 10px; align-self: center; display: inline-flex; align-items: center; gap: 6px;
+  border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted);
+  font: 600 12px var(--font); cursor: pointer; transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.duplex:hover { color: var(--text); border-color: var(--accent); }
+.duplex-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+.duplex.is-on { color: #c9f5d8; border-color: #5fd38a; background: rgba(95, 211, 138, 0.12); }
+.duplex.is-on .duplex-dot { background: #5fd38a; }

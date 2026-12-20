@@ -20,6 +20,8 @@ interface Props {
   onMic: () => void;
   onEnd: () => void;
   onLive: () => void;
+  duplex: boolean;
+  onDuplex: (on: boolean) => void;
   onInterrupt: () => void;
   onStopSession: () => void;
   onSend: (text: string) => void;
@@ -281,6 +283,17 @@ export default function SessionView(p: Props) {
             </button>
           )}
         </form>
+        {standard && live && (
+          <button
+            className={`duplex${p.duplex ? " is-on" : ""}`}
+            onClick={() => p.onDuplex(!p.duplex)}
+            aria-pressed={p.duplex}
+            title={p.duplex ? "Full duplex on: you can talk while it speaks (types /voice duplex off)" : "Turn full duplex on (types /voice duplex on)"}
+          >
+            <span className="duplex-dot" aria-hidden />
+            Duplex
+          </button>
+        )}
         {live && (
           <button className={`mute${muted ? " is-muted" : ""}`} onClick={p.onMic} aria-pressed={muted} aria-label={muted ? "Unmute" : "Mute"} title={standard ? "Mute / unmute (F6)" : "Mute / unmute"}>
             {muted ? <MicOffIcon /> : <MicIcon />}

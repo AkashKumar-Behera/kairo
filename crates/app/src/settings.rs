@@ -43,7 +43,7 @@ pub struct Settings {
     pub account: String,
     /// Standard mode: agy's live voice ("" = agy's default; e.g. "Arlo", "Cleo"). Sent as `/voice speaker <name>`.
     pub voice_speaker: String,
-    /// Standard mode: full duplex (the owner can talk over agy). Sent as `/voice duplex on|off`.
+    /// Standard mode: full duplex (the owner can talk over agy), last set with the Duplex button during a call.
     pub voice_duplex: bool,
     /// How Kairo and agy reply: "hinglish" (Hindi in Roman letters mixed with English), "english" or "hindi".
     pub reply_language: String,
@@ -77,7 +77,7 @@ impl Default for Settings {
             accounts: vec![],
             account: crate::accounts::MAIN.into(),
             voice_speaker: String::new(),
-            voice_duplex: true,
+            voice_duplex: false,
             reply_language: "hinglish".into(),
             parallel_agents: true,
             show_mode: false,
