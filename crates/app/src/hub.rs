@@ -241,17 +241,19 @@ impl Hub {
     }
 
     /// Numbers the owner's front window (never Kairo's own) and shows the numbers on screen.
-    pub fn elements(&self) -> Result<String, String> {
+    pub fn elements(&self, find: &str, page: usize) -> Result<String, String> {
         let front = kairo_mcp_laptop::win::list().into_iter().find(|w| !is_kairo(&w.exe) && !w.minimized).ok_or("no window to number")?;
         let e = kairo_mcp_laptop::uia::scan(Some(front.hwnd))?;
+        let (shown, note) = kairo_mcp_laptop::uia::select(&e, find, page.max(1));
+        // the on-screen numbers show what the answer lists, not hundreds at once
         (self.emit)(UiEvent::Numbers {
             window: e.window.clone(),
-            items: e.items.iter().map(|i| json!({ "n": i.n, "kind": i.kind, "name": i.name, "rect": i.rect })).collect(),
+            items: shown.iter().map(|i| json!({ "n": i.n, "kind": i.kind, "name": i.name, "rect": i.rect })).collect(),
         });
         if let Some(f) = self.overlay.get() {
             f(true);
         }
-        Ok(kairo_mcp_laptop::uia::describe(&e))
+        Ok(kairo_mcp_laptop::uia::describe_some(&e, &shown, &note))
     }
 
     // ------------------------------------------------------------------ jobs only the app does
@@ -309,7 +311,7 @@ impl Hub {
                 let args = &v["args"];
                 let r = match v["op"].as_str().unwrap_or("") {
                     "screen_state" => Ok(self.screen_state()),
-                    "elements" => self.elements(),
+                    "elements" => self.elements(args["find"].as_str().unwrap_or(""), args["page"].as_u64().unwrap_or(1) as usize),
                     "press" => kairo_mcp_laptop::uia::press(args["n"].as_u64().unwrap_or(0) as usize),
                     "type_into" => kairo_mcp_laptop::uia::type_into(
                         args["n"].as_u64().unwrap_or(0) as usize,

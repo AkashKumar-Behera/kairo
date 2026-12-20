@@ -11,7 +11,7 @@ Use the first option that can do the job. Do not skip down the list "to be safe"
 
 1. **`kairo-laptop`** (local MCP): apps (`app_open`, `app_close`, `app_list`, `site_open`), windows (`window_list`,
    `window_focus`, `window_minimize`, `window_maximize`, `window_restore`, `window_close`), screen (`screen_state`,
-   `screen_elements`, `element_press`, `element_type`), input (`mouse_click`, `mouse_move`, `mouse_scroll`,
+   `screen_elements`, `element_press`, `element_type`, `screen_text`), clipboard (`get_clipboard`), input (`mouse_click`, `mouse_move`, `mouse_scroll`,
    `mouse_drag`, `key_press`, `type_text`), system (`volume`, `brightness`, `radio`, `laptop_health`), files
    (`file_search` over the whole drive, `file_read`, `file_list`, `file_open`, `file_write`, `file_move`, `file_delete`),
    `element_pick` ("first video", "second link": the Nth titled link of the front window), `app_close_all`,
@@ -39,6 +39,12 @@ from the owner's global Antigravity setup, not from this folder). Never call the
 - **Numbered elements.** When the owner says "press 5" / "click 5", use the numbers from the latest `elements`
   list. If the list is older than the last window change, refresh it first.
 - **Know the screen before clicking.** Call `screen_state` before acting on "this", "that window", "here".
+- **Reading what is in a window** (an unsaved Notepad, a page, a dialog): `screen_text`. It reads the document
+  itself, or the page's visible text, and uses OCR only when the app shows no text. No need to copy first.
+- **Clipboard:** `get_clipboard` (after `key_press` ctrl+c if needed). Never PowerShell `Get-Clipboard`: the sandbox
+  blocks it.
+- **Big pages** (shops, long lists): `screen_elements` numbers every control but shows 120 at a time. To reach one
+  control, pass `find` ("add to cart", "buy now"); otherwise ask for `page` 2, 3….
 - **Verify, then say it.** Say "done" only when the tool's text says it is true (window in front, volume read back).
   If a tool says it failed, say so in one line; do not claim success.
 - **Coding work:** never write code yourself. Use `code_task` with the project folder and the owner's own words.

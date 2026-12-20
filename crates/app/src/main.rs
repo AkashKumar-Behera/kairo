@@ -291,7 +291,7 @@ fn terminal_keys(st: State<AppState>, keys: String) -> Result<(), String> {
 #[tauri::command]
 async fn show_numbers(st: State<'_, AppState>) -> Result<String, String> {
     let hub = st.session.hub.clone();
-    tauri::async_runtime::spawn_blocking(move || hub.elements()).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || hub.elements("", 1)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

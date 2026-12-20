@@ -893,7 +893,7 @@ impl Session {
             Some(Intent::ShowNumbers) => {
                 let (hub, emit) = (self.hub.clone(), self.emit.clone());
                 std::thread::spawn(move || {
-                    let text = match hub.elements() {
+                    let text = match hub.elements("", 1) {
                         Ok(t) => t.lines().next().unwrap_or("").to_string(),
                         Err(e) => e,
                     };
