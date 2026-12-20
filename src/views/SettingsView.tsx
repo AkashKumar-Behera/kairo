@@ -114,10 +114,7 @@ export default function SettingsView({ settings, session, adminHelper, diaryEntr
             </option>
           ))}
         </select>
-        <Toggle checked={settings.voice_duplex} onChange={(v) => set("voice_duplex", v)}>
-          Full duplex (you can talk while it speaks)
-        </Toggle>
-        <p className="help">Takes effect at the next voice call. The mic button starts the call with these settings.</p>
+        <p className="help">Takes effect at the next voice call. The mic button starts agy's live call (/voice) with this voice.</p>
       </Field>
 
       <Field label="Stop word">

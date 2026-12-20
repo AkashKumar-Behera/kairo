@@ -234,17 +234,14 @@ impl Session {
             s.write_language();
         }
         // a new voice takes effect at the next live start (agy saves it in its own settings)
-        if (old.voice_speaker != s.voice_speaker || old.voice_duplex != s.voice_duplex)
+        if old.voice_speaker != s.voice_speaker
+            && !s.voice_speaker.is_empty()
             && let Some(st) = self.standard()
             && !st.voice().live
         {
-            let (sp, dx) = (s.voice_speaker.clone(), s.voice_duplex);
+            let sp = s.voice_speaker.clone();
             std::thread::spawn(move || {
-                let _ = st.type_message(&format!("/voice duplex {}", if dx { "on" } else { "off" }));
-                if !sp.is_empty() {
-                    std::thread::sleep(Duration::from_millis(400));
-                    let _ = st.type_message(&format!("/voice speaker {sp}"));
-                }
+                let _ = st.type_message(&format!("/voice speaker {sp}"));
             });
         }
         let running = matches!(self.lock().state, State::On | State::Starting);
@@ -360,7 +357,7 @@ impl Session {
                         }
                         if std::env::var_os("KAIRO_NO_LIVE").is_none() && me.current(generation).is_some() && s.at_prompt() && !s.voice().live {
                             let st = me.hub.settings();
-                            if let Err(e) = s.mic_with(Some(&st.voice_speaker), st.voice_duplex) {
+                            if let Err(e) = s.mic_with(Some(&st.voice_speaker)) {
                                 me.log("error", format!("Live call: {e}"));
                             }
                         }
@@ -515,7 +512,7 @@ impl Session {
                     // agy waits for its keys: off the caller's thread
                     let me = self.clone();
                     std::thread::spawn(move || {
-                        if let Err(e) = s.mic_with(Some(&st.voice_speaker), st.voice_duplex) {
+                        if let Err(e) = s.mic_with(Some(&st.voice_speaker)) {
                             me.log("error", e);
                         }
                     });

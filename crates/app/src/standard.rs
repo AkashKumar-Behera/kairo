@@ -206,14 +206,15 @@ impl Standard {
         screen.contains("for shortcuts") && !first_run(&screen) && !trust_prompt(&screen) && !panel_open(&screen)
     }
 
-    /// Mic button. Not in a call: start the live call the way the owner does by hand (`/voice duplex on`, the chosen
-    /// speaker, then `/voice`), so it never needs typing. In a call: F6 mutes / unmutes.
-    pub fn mic_with(&self, speaker: Option<&str>, duplex: bool) -> Result<(), String> {
+    /// Mic button. Not in a call: start the live call with `/voice` (after the chosen speaker, if any), so it never
+    /// needs typing. In a call: F6 mutes / unmutes. No `/voice duplex`: agy 1.6.1 answers "Live mode isn't available
+    /// in this session" to it.
+    pub fn mic_with(&self, speaker: Option<&str>) -> Result<(), String> {
         let _k = self.keys.lock().unwrap();
         if self.voice().live {
             return self.term.send(keys::F6);
         }
-        let mut cmds: Vec<String> = vec![format!("/voice duplex {}", if duplex { "on" } else { "off" })];
+        let mut cmds: Vec<String> = Vec::new();
         if let Some(s) = speaker.filter(|s| !s.is_empty()) {
             cmds.push(format!("/voice speaker {s}"));
         }
