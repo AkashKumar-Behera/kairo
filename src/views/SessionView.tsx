@@ -19,6 +19,9 @@ interface Props {
   steps: Step[];
   onMic: () => void;
   onEnd: () => void;
+  onLive: () => void;
+  onInterrupt: () => void;
+  onStopSession: () => void;
   onSend: (text: string) => void;
   onClear: () => void;
   phase: Phase;
@@ -60,6 +63,8 @@ export default function SessionView(p: Props) {
     return () => clearTimeout(t);
   }, [waiting, items.length]);
   const thinking = waiting && !stale;
+  // a reply is on its way: the send button becomes Stop (not during a live call, where Esc would hang up)
+  const replying = on && !(standard && mic.live) && (thinking || (last?.kind === "kairo" && !last.done));
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
@@ -109,23 +114,10 @@ export default function SessionView(p: Props) {
     kairo.usage().catch((e) => setNote(String(e)));
   };
 
-  const micLabel = !on ? "Start session" : standard && !mic.live ? "Start the voice call" : muted ? "Unmute" : "Mute";
 
   return (
     <div className="session">
       <div className="toolbar">
-        {standard && on && (
-          <button
-            className={`tool-button live-toggle${mic.live ? " is-live" : ""}`}
-            onClick={mic.live ? p.onEnd : p.onMic}
-            disabled={session !== "on"}
-            aria-pressed={mic.live}
-            title={mic.live ? "Hang up agy's live call (Esc)" : "Start agy's live call (/voice)"}
-          >
-            <span className="live-dot" aria-hidden />
-            {mic.live ? "Live voice: on" : "Live voice: off"}
-          </button>
-        )}
         {standard && on && (
           <button className={`tool-button${showTerm ? " is-on" : ""}`} onClick={() => setShowTerm((v) => !v)}>
             {showTerm ? "Hide terminal" : "Show terminal"}
@@ -140,6 +132,11 @@ export default function SessionView(p: Props) {
         <button className="tool-button" onClick={() => kairo.undo().then(setNote, (e) => setNote(String(e)))}>
           Undo
         </button>
+        {on && (
+          <button className="tool-button" onClick={p.onStopSession} title="End the session (closes the CLI)">
+            End session
+          </button>
+        )}
         {items.length > 0 && (
           <button className="link-button" onClick={p.onClear}>
             Clear
@@ -188,7 +185,7 @@ export default function SessionView(p: Props) {
         {items.length === 0 ? (
           <div className="empty">
             <Logo on={on} busy={on} size={56} />
-            <h1 className="empty-title">{on ? (standard ? "Antigravity CLI is listening" : "Listening") : "Kairo is off"}</h1>
+            <h1 className="empty-title">{on ? (standard ? (mic.live ? "Live call on" : "Connected to Antigravity CLI") : "Listening") : "What should Kairo do?"}</h1>
             <p className="empty-body muted">
               {on
                 ? standard
@@ -196,7 +193,7 @@ export default function SessionView(p: Props) {
                   : mode === "fast"
                     ? "Fast mode: common commands run locally at once; the rest goes to the brain."
                     : "Kairo acts once you finish the sentence."
-                : `Start a session with the mic or ${shortcut}. Speech stays on this laptop and only runs while a session is on.`}
+                : `Type a message to start, or press Live to talk (${shortcut}). Speech stays on this laptop and only runs while a session is on.`}
             </p>
             {!modelsOk && <p className="hint">Speech model files are missing from the models folder.</p>}
           </div>
@@ -262,17 +259,6 @@ export default function SessionView(p: Props) {
       )}
 
       <div className="composer">
-        <button
-          className={`mic mic-${session}${muted ? " is-muted" : ""}`}
-          onClick={p.onMic}
-          disabled={session === "stopping" || session === "starting"}
-          aria-pressed={live && !muted}
-          aria-label={micLabel}
-          title={standard ? `${micLabel} (F6)` : `${micLabel} (${shortcut})`}
-          style={{ boxShadow: live && !muted ? `0 0 0 ${2 + Math.round(level * 10)}px var(--ring)` : undefined }}
-        >
-          {muted ? <MicOffIcon /> : <MicIcon />}
-        </button>
         <form className="composer-form" onSubmit={submit}>
           <input
             className="composer-input"
@@ -282,20 +268,35 @@ export default function SessionView(p: Props) {
               setPick(0);
             }}
             onKeyDown={keys}
-            placeholder={on ? (standard ? "Type to the CLI, or / for its commands…" : "Or type a command…") : "Type a local command (volume 40, chrome kholo…) or start a session"}
-            aria-label="Type a command"
+            placeholder={on ? (standard ? "Message Kairo, or / for the CLI's commands…" : "Message Kairo…") : "Message Kairo to start a session…"}
+            aria-label="Message Kairo"
           />
+          {replying && !draft.trim() ? (
+            <button type="button" className="send send-stop" onClick={p.onInterrupt} aria-label="Stop the reply" title="Stop">
+              <span className="stop-square" aria-hidden />
+            </button>
+          ) : (
+            <button type="submit" className="send" disabled={!draft.trim()} aria-label="Send" title="Send (Enter)">
+              <SendIcon />
+            </button>
+          )}
         </form>
-        {on && (
-          <button
-            className="end"
-            onClick={p.onEnd}
-            aria-label={standard && mic.live ? "End the call" : "End the session"}
-            title={standard && mic.live ? "End the call (F7)" : "End the session"}
-          >
-            <span className="end-square" aria-hidden />
+        {live && (
+          <button className={`mute${muted ? " is-muted" : ""}`} onClick={p.onMic} aria-pressed={muted} aria-label={muted ? "Unmute" : "Mute"} title={standard ? "Mute / unmute (F6)" : "Mute / unmute"}>
+            {muted ? <MicOffIcon /> : <MicIcon />}
           </button>
         )}
+        <button
+          className={`live${live ? " is-live" : ""}${session === "starting" ? " is-starting" : ""}`}
+          onClick={p.onLive}
+          disabled={session === "stopping"}
+          aria-pressed={live}
+          title={live ? (standard ? "Hang up the live call (Esc)" : "End the session") : `Talk to Kairo live (${shortcut})`}
+          style={{ boxShadow: live && !muted ? `0 0 0 ${2 + Math.round(level * 10)}px rgba(95, 211, 138, 0.25)` : undefined }}
+        >
+          <WaveIcon />
+          <span>{live ? "Live" : session === "starting" ? "Starting…" : "Live"}</span>
+        </button>
       </div>
     </div>
   );
@@ -440,6 +441,23 @@ function Row({ item }: { item: Item }) {
       </p>
       {item.done && item.seconds !== undefined && <span className="row-time">{item.seconds.toFixed(1)} s</span>}
     </div>
+  );
+}
+
+function SendIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M12 19V5" />
+      <path d="M5 12l7-7 7 7" />
+    </svg>
+  );
+}
+
+function WaveIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+      <path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" />
+    </svg>
   );
 }
 

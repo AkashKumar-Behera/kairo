@@ -427,3 +427,33 @@ html.glass, html.glass body, html.glass #root { background: transparent !importa
 .live-toggle:disabled { opacity: 0.5; cursor: default; }
 @keyframes live-ping { to { box-shadow: 0 0 0 7px rgba(95, 211, 138, 0); } }
 @media (prefers-reduced-motion: reduce) { .live-toggle.is-live .live-dot { animation: none; } }
+
+/* composer: message box with Send/Stop inside, then Live (and mute during a call) */
+.composer-form { position: relative; display: flex; align-items: center; }
+.composer-form .composer-input { height: 46px; padding-right: 52px; border-radius: 14px; }
+.send {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  width: 34px; height: 34px; border-radius: 10px; border: 0; display: grid; place-items: center; cursor: pointer;
+  background: var(--accent); color: #1a1918; transition: background 0.12s, opacity 0.12s;
+}
+.send:hover:not(:disabled) { background: #d8b996; }
+.send:disabled { background: var(--surface-hover); color: var(--faint); cursor: default; }
+.send-stop { background: #f1ece4; }
+.send-stop:hover { background: #fff !important; }
+.stop-square { width: 11px; height: 11px; border-radius: 2px; background: #1a1918; }
+.live {
+  flex: none; height: 46px; padding: 0 16px; display: inline-flex; align-items: center; gap: 8px;
+  border-radius: 14px; border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  font: 600 13.5px var(--font); cursor: pointer; transition: background 0.15s, border-color 0.15s, box-shadow 90ms linear;
+}
+.live:hover { background: var(--surface-hover); border-color: var(--accent); }
+.live.is-starting { opacity: 0.7; }
+.live.is-live { background: #1f3a2a; border-color: #5fd38a; color: #c9f5d8; }
+.live.is-live svg { animation: live-wave 1s ease-in-out infinite alternate; }
+@keyframes live-wave { from { transform: scaleY(0.6); } to { transform: scaleY(1.1); } }
+.mute {
+  flex: none; width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; cursor: pointer;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+}
+.mute.is-muted { color: var(--error); border-color: rgba(208, 135, 112, 0.6); }
+@media (prefers-reduced-motion: reduce) { .live.is-live svg { animation: none; } }

@@ -223,6 +223,18 @@ fn session_toggle(st: State<AppState>) {
 }
 
 #[tauri::command]
+fn live_button(st: State<AppState>) {
+    let s = st.session.clone();
+    std::thread::spawn(move || s.live_button());
+}
+
+#[tauri::command]
+fn interrupt_reply(st: State<AppState>) {
+    let s = st.session.clone();
+    std::thread::spawn(move || s.interrupt_reply());
+}
+
+#[tauri::command]
 fn session_stop(st: State<AppState>) {
     // stopping waits for agy processes to exit (seconds): never on the window's thread
     let s = st.session.clone();
@@ -587,7 +599,9 @@ fn main() {
                         && ours
                         && let Some(st) = app.try_state::<AppState>()
                     {
-                        st.session.toggle();
+                        // the voice shortcut acts like the "Live voice" button
+                        let s = st.session.clone();
+                        std::thread::spawn(move || s.live_button());
                     }
                 })
                 .build(),
@@ -724,6 +738,8 @@ fn main() {
             session_toggle,
             session_stop,
             mic_button,
+            live_button,
+            interrupt_reply,
             end_button,
             send_text,
             answer_ask,

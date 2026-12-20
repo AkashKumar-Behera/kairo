@@ -29,7 +29,14 @@ export function applyEvent(items: Item[], e: UiEvent): Item[] {
     }
     case "mirror": {
       // Standard mode: agy's own conversation (typed or live voice)
-      if (e.who === "owner") return [...items, { kind: "you", id: nextId(), text: e.text, stable: e.text, final: true }];
+      if (e.who === "owner") {
+        // a message typed while the session was starting is already in the chat: agy echoing it is not a new one
+        const norm = (t: string) => t.trim().toLowerCase().replace(/[.!?\s]+$/, "");
+        // queued messages carry a "u…" id until agy's echo claims them once
+        const i = items.findIndex((x) => x.kind === "you" && x.id.startsWith("u") && norm(x.text) === norm(e.text));
+        if (i >= 0) return items.map((x, j) => (j === i ? { ...x, id: nextId() } : x));
+        return [...items, { kind: "you", id: nextId(), text: e.text, stable: e.text, final: true }];
+      }
       return [...items, { kind: "kairo", id: nextId(), text: e.text, done: true, ok: true }];
     }
     case "notice":

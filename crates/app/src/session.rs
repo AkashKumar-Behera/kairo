@@ -120,6 +120,10 @@ struct Inner {
     muted: bool,
     stopping_word: bool,
     last_status: (&'static str, String),
+    /// Messages typed before the agent was ready: sent as soon as it is (typing starts the session by itself).
+    pending: Vec<String>,
+    /// "Live voice" pressed with the session off: start agy's live call once the CLI is ready.
+    live_after_start: bool,
 }
 
 #[derive(Clone)]
@@ -198,6 +202,8 @@ impl Session {
             muted: false,
             stopping_word: false,
             last_status: ("idle", "Session off · nothing is listening or running".into()),
+            pending: Vec::new(),
+            live_after_start: false,
         };
         Self { inner: Arc::new(Mutex::new(inner)), emit, mode, hub, stop, diary }
     }
@@ -354,7 +360,26 @@ impl Session {
                         } else if me.current(generation).is_some() {
                             (me.emit)(UiEvent::Step { id: "agent", label: "Antigravity CLI did not reach its prompt".into(), state: "fail", detail: "Open Show terminal to see what it is waiting for.".into() });
                         }
-                        // the session only connects to the CLI; the owner turns the live call on with "Live voice"
+                        // the session only connects to the CLI; typed messages waiting for it go now, and the live
+                        // call starts only if "Live voice" was what started the session
+                        let (pending, live) = match me.current(generation) {
+                            Some(mut g) => (std::mem::take(&mut g.pending), std::mem::take(&mut g.live_after_start)),
+                            None => (Vec::new(), false),
+                        };
+                        if s.at_prompt() {
+                            for t in pending {
+                                if let Err(e) = s.type_message(&t) {
+                                    me.log("error", format!("Could not send \"{t}\": {e}"));
+                                }
+                                std::thread::sleep(Duration::from_millis(300));
+                            }
+                            if live && std::env::var_os("KAIRO_NO_LIVE").is_none() {
+                                let st = me.hub.settings();
+                                if let Err(e) = s.mic_with(Some(&st.voice_speaker)) {
+                                    me.log("error", format!("Live call: {e}"));
+                                }
+                            }
+                        }
                     });
                 }
                 Err(e) => {
@@ -492,6 +517,48 @@ impl Session {
 
     /// Mic button: off → start the session; Standard → start the live call or mute/unmute it (F6);
     /// Fast → mute/unmute Kairo's own listening.
+    /// "Live voice": session off → start it, then agy's live call (Standard) / the microphone (Fast).
+    /// Standard with a session: start or hang up the live call. Fast with a session: end the session.
+    pub fn live_button(&self) {
+        let (state, standard) = {
+            let g = self.lock();
+            (g.state, g.standard.clone())
+        };
+        match state {
+            State::Off => {
+                self.lock().live_after_start = true;
+                self.start();
+            }
+            State::Starting => self.lock().live_after_start = true,
+            State::Stopping => {}
+            State::On => match standard {
+                Some(s) => {
+                    let st = self.hub.settings();
+                    let me = self.clone();
+                    std::thread::spawn(move || {
+                        let r = if s.voice().live { s.end_call() } else { s.mic_with(Some(&st.voice_speaker)) };
+                        if let Err(e) = r {
+                            me.log("error", format!("Live call: {e}"));
+                        }
+                    });
+                }
+                None => self.stop(),
+            },
+        }
+    }
+
+    /// Stop button while a reply is coming: interrupts agy's turn (Esc) or, in Fast mode, stops its actions.
+    pub fn interrupt_reply(&self) {
+        let standard = self.lock().standard.clone();
+        match standard {
+            // Esc would hang up a live call: only interrupt typed turns
+            Some(s) if !s.voice().live => s.interrupt(),
+            Some(_) => {}
+            None => self.emergency_stop(),
+        }
+        (self.emit)(UiEvent::Reply { text: String::new(), ok: true, seconds: 0.0 });
+    }
+
     pub fn mic_button(&self) {
         let (state, standard) = {
             let g = self.lock();
@@ -691,8 +758,20 @@ impl Session {
         let mut g = self.lock();
         if !matches!(g.state, State::On | State::Starting) {
             drop(g);
-            // offline basics work without a session too: local router and diary only
-            return self.offline(text);
+            // offline basics work without a session too: local router and diary only; anything else starts a
+            // session and goes to the agent as soon as it is ready
+            if self.offline(text).is_ok() {
+                return Ok(());
+            }
+            self.queue(text);
+            self.start();
+            return Ok(());
+        }
+        let agent_ready = if g.standard_mode { g.standard.is_some() && g.state == State::On } else { !g.priming && g.brain.is_some() };
+        if g.state == State::Starting || !agent_ready {
+            drop(g);
+            self.queue(text);
+            return Ok(());
         }
         if let Some(s) = g.standard.clone() {
             drop(g);
@@ -714,6 +793,16 @@ impl Session {
         (self.emit)(UiEvent::Transcript { utt, text: text.into(), stable: text.into(), is_final: true });
         self.handle_final(utt, text, Duration::ZERO);
         Ok(())
+    }
+
+    /// Keeps a typed message until the agent is ready, and shows it in the chat now.
+    fn queue(&self, text: &str) {
+        let mut g = self.lock();
+        g.typed += 1;
+        let utt = g.typed;
+        g.pending.push(text.to_string());
+        drop(g);
+        (self.emit)(UiEvent::Transcript { utt, text: text.into(), stable: text.into(), is_final: true });
     }
 
     /// Without a session: the local router and the diary only (no microphone, no brain).
@@ -1070,6 +1159,21 @@ impl Session {
                     g.priming = false;
                     (self.emit)(UiEvent::Step { id: "agent", label: format!("Brain ready ({seconds:.1} s)"), state: if ok { "ok" } else { "fail" }, detail: if ok { String::new() } else { response.chars().take(200).collect() } });
                     self.status(&mut g, "listening", format!("Ready · brain warm in {seconds:.1} s"));
+                    let pending = std::mem::take(&mut g.pending);
+                    if !pending.is_empty() {
+                        let me = self.clone();
+                        std::thread::spawn(move || {
+                            for t in pending {
+                                // already shown in the chat when it was queued
+                                let utt = {
+                                    let mut g = me.lock();
+                                    g.typed += 1;
+                                    g.typed
+                                };
+                                me.handle_final(utt, &t, Duration::ZERO);
+                            }
+                        });
+                    }
                 } else {
                     if let Some((phrase, calls, failed)) = self.hub.end_turn()
                         && ok

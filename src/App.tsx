@@ -180,6 +180,9 @@ export default function App() {
               phase={phase}
               onMic={() => kairo.mic()}
               onEnd={() => kairo.end()}
+              onLive={() => kairo.live()}
+              onInterrupt={() => kairo.interrupt()}
+              onStopSession={() => kairo.stop()}
               onSend={send}
               onClear={() => setItems([])}
             />
