@@ -229,7 +229,7 @@ async fn session(socket: WebSocket, c: Conn) {
                 if let Some(n) = v["display"].as_u64() {
                     display = n as usize % count;
                 }
-                match screen::Stream::answer(v["sdp"].clone(), c.local_ip, display).await {
+                match screen::Stream::answer(v["sdp"].clone(), c.local_ip, display, out_tx.clone()).await {
                     Ok((s, answer)) => {
                         stream = Some(s);
                         let _ = out_tx.send(json!({ "t": "answer", "sdp": answer, "display": display, "displays": count }).to_string()).await;

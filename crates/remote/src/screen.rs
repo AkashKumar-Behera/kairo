@@ -93,7 +93,7 @@ pub struct Stream {
 impl Stream {
     /// Answers the page's WebRTC offer; the screen starts flowing once the connection is up.
     /// `ip` is the address the page reached us on (Tailscale or 127.0.0.1): media uses only that address.
-    pub async fn answer(offer: Value, ip: IpAddr, display: usize) -> Result<(Stream, Value), String> {
+    pub async fn answer(offer: Value, ip: IpAddr, display: usize, notes: tokio::sync::mpsc::Sender<String>) -> Result<(Stream, Value), String> {
         if !available() {
             return Err("screen sharing works on Windows and macOS only".into());
         }
@@ -170,7 +170,7 @@ impl Stream {
             // frames are captured and encoded on a plain thread; the async side only sends them
             let (ftx, mut frx) = tokio::sync::mpsc::channel::<bytes::Bytes>(2);
             let run2 = run.clone();
-            std::thread::spawn(move || capture_loop(ftx, run2, display));
+            std::thread::spawn(move || capture_loop(ftx, run2, display, notes));
             while let Some(frame) = frx.recv().await {
                 if !run.load(Ordering::Relaxed) {
                     break;
@@ -194,7 +194,10 @@ impl Stream {
 /// Captures, encodes and hands over frames until `running` goes false or the viewer is gone. Capture (with the
 /// colour conversion) and encoding run on two threads at once, so the frame rate is set by the slower one.
 #[cfg(any(windows, target_os = "macos"))]
-fn capture_loop(out: tokio::sync::mpsc::Sender<bytes::Bytes>, running: Arc<AtomicBool>, display: usize) {
+fn capture_loop(out: tokio::sync::mpsc::Sender<bytes::Bytes>, running: Arc<AtomicBool>, display: usize, notes: tokio::sync::mpsc::Sender<String>) {
+    let say = move |text: String| {
+        let _ = notes.try_send(serde_json::json!({ "t": "error", "text": text }).to_string());
+    };
     use openh264::encoder::{BitRate, Complexity, Encoder, EncoderConfig, FrameRate, IntraFramePeriod, RateControlMode, UsageType};
     use openh264::formats::YUVBuffer;
     // KAIRO_REMOTE_STATS=1 prints frames per second and where the time goes, every 5 s
@@ -209,7 +212,10 @@ fn capture_loop(out: tokio::sync::mpsc::Sender<bytes::Bytes>, running: Arc<Atomi
             let Some(rect) = rect else { return };
             match win::Capture::new(rect) {
                 Ok(c) => c,
-                Err(_) => return,
+                Err(e) => {
+                    say(format!("screen capture failed: {e}"));
+                    return;
+                }
             }
         };
         #[cfg(target_os = "macos")]
@@ -218,16 +224,27 @@ fn capture_loop(out: tokio::sync::mpsc::Sender<bytes::Bytes>, running: Arc<Atomi
             match mac::Capture::new() {
                 Ok(c) => c,
                 Err(e) => {
-                    eprintln!("[kairo-remote] screen capture: {e}");
+                    say(format!("Screen capture is not allowed: {e}. Then quit Kairo (Cmd+Q), open it again and reload this page."));
                     return;
                 }
             }
         };
         let period = Duration::from_millis(1000 / FPS as u64);
         let (mut n, mut spent, mut since) = (0u32, Duration::ZERO, Instant::now());
+        let mut got_any = false;
         while run_cap.load(Ordering::Relaxed) {
             let t0 = Instant::now();
-            let Some(frame) = cap.grab() else { break };
+            let Some(frame) = cap.grab() else {
+                if !got_any {
+                    say(if cfg!(target_os = "macos") {
+                        "No picture from the screen. On the Mac: System Settings → Privacy & Security → Screen & System Audio Recording → switch Kairo on, quit Kairo (Cmd+Q), open it again and reload this page.".into()
+                    } else {
+                        "No picture from the screen.".into()
+                    });
+                }
+                break;
+            };
+            got_any = true;
             let mut yuv = YUVBuffer::new(frame.width, frame.height);
             if frame.bgra {
                 yuv.read_rgb8(openh264::formats::BgraSliceU8::new(frame.data, (frame.width, frame.height)));
@@ -298,7 +315,7 @@ fn capture_loop(out: tokio::sync::mpsc::Sender<bytes::Bytes>, running: Arc<Atomi
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn capture_loop(_out: tokio::sync::mpsc::Sender<bytes::Bytes>, _running: Arc<AtomicBool>, _display: usize) {}
+fn capture_loop(_out: tokio::sync::mpsc::Sender<bytes::Bytes>, _running: Arc<AtomicBool>, _display: usize, _notes: tokio::sync::mpsc::Sender<String>) {}
 
 /// One captured picture: tightly packed 4-byte pixels, even width and height.
 #[allow(dead_code)]
