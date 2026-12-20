@@ -257,7 +257,7 @@ From the owner's first real use of Phase 3. Starts when the owner says "proceed"
 - [x] Correction list (+ owner's own `memory/corrections.md`) for words Whisper mishears ("uses"/"users" → "usage", "Cairo" → "Kairo")
 
 **Standard mode**
-- [~] Mic button starts the live call (needs the owner's live mic to confirm) at once (`/voice` live + duplex), no waiting, terminal never empty
+- [~] Live button starts the live call (`/voice`, no duplex at start; superseded by the session-from-chat design below; needs the owner's live mic to confirm)
 - [~] Red button sends Esc (F7 fallback; live call not tested by Kairo) (agy 1.6 hangs up with Esc)
 - [x] Settings: voice (speaker list read from agy, e.g. Arlo, Fola, Cleo) and reply language (Hinglish via instructions)
 - [x] Replies shown in the popup / bubble in both modes, also when another window is in front
@@ -269,13 +269,31 @@ From the owner's first real use of Phase 3. Starts when the owner says "proceed"
 **UI**
 - [x] Loading screen (e2e: account, agent, apps, mic steps) while the app starts and the agent connects: steps (app core, account check, agent, microphone)
       with spinner / tick, the failing step in red with its reason, disappears when ready
-- [~] Settings page fills (looks right in the browser; check in the app) the window (bottom half was empty); usage panel pushes the chat down instead of covering it
+- [x] Settings page fills (fixed after the owner's screenshot) the window (bottom half was empty); usage panel pushes the chat down instead of covering it
 
 **Behaviour / memory**
 - [x] Persona (AGENTS.md §2b): "Who are you?" → "I'm Kairo" once; creator: "Google made Antigravity; Akash made it his own assistant, Kairo"
 - [x] Weather (AGENTS.md): open the search in Chrome first, then read the result aloud
 - [x] "Close all apps" (`app_close_all`) closes all apps (asks first when there is unsaved work)
 - [~] Brain waits for its tools (AGENTS.md rule) before answering (never "kairo-laptop is not available")
+
+#### After the phase 3.5 commit (owner's test findings, 20 Dec 2026)
+
+- [x] Settings/Accounts/Activity fill the window and are centred (hidden toggle checkboxes stretched the window)
+- [x] Stopping a session froze the app (parallel agents stopped under the session lock) — fixed
+- [x] Chat redesign: bubbles (owner right, Kairo left), word-by-word replies, thinking dots, animated logo,
+      terminal that looks like one; long terminal lines no longer push the chat off the window
+- [x] "Stopped voice chat" (owner said bye / agy hung up) now ends the live state
+- [x] Glowing screen frame while Kairo works (tool calls, browser steps), Fast and Standard; on/off in Settings
+- [x] No `/voice duplex` at call start (agy: "Live mode isn't available"); a Duplex toggle appears during a call
+- [x] Session starts from chat: the app opens with nothing running; a typed message starts the session and is
+      delivered when the agent is ready; Live button (and Ctrl+Alt+K) starts the session plus `/voice`;
+      Stop button interrupts a reply; End session in the toolbar
+- [x] kairo-laptop: `get_clipboard` (no shell), `screen_text` (document text, page text, Windows OCR fallback),
+      `screen_elements` numbers every control with `find` / `page` instead of a 120 cap
+- [ ] Owner to try on the real window: Live call + Duplex, Stop button, glow in Fast mode, "pehla video",
+      Show mode cursor, screen_text on Notepad, find on Amazon
+- [ ] Better speech accuracy: try Whisper large-v3-turbo (int8, ~2 GB VRAM) for Hinglish; compare with today's model
 
 ### Phase 4 — Vision + full test + build
 - [ ] `vision`: Ollama client; load model on session start, `keep_alive: 0` on stop
