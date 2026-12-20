@@ -349,18 +349,12 @@ impl Session {
                             std::thread::sleep(Duration::from_millis(500));
                         }
                         std::thread::sleep(Duration::from_millis(500));
-                        // KAIRO_NO_LIVE=1 (tests): never open the microphone through agy
                         if s.at_prompt() {
                             (me.emit)(UiEvent::Step { id: "agent", label: "Antigravity CLI ready".into(), state: "ok", detail: String::new() });
                         } else if me.current(generation).is_some() {
                             (me.emit)(UiEvent::Step { id: "agent", label: "Antigravity CLI did not reach its prompt".into(), state: "fail", detail: "Open Show terminal to see what it is waiting for.".into() });
                         }
-                        if std::env::var_os("KAIRO_NO_LIVE").is_none() && me.current(generation).is_some() && s.at_prompt() && !s.voice().live {
-                            let st = me.hub.settings();
-                            if let Err(e) = s.mic_with(Some(&st.voice_speaker)) {
-                                me.log("error", format!("Live call: {e}"));
-                            }
-                        }
+                        // the session only connects to the CLI; the owner turns the live call on with "Live voice"
                     });
                 }
                 Err(e) => {

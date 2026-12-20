@@ -115,6 +115,18 @@ export default function SessionView(p: Props) {
     <div className="session">
       <div className="toolbar">
         {standard && on && (
+          <button
+            className={`tool-button live-toggle${mic.live ? " is-live" : ""}`}
+            onClick={mic.live ? p.onEnd : p.onMic}
+            disabled={session !== "on"}
+            aria-pressed={mic.live}
+            title={mic.live ? "Hang up agy's live call (Esc)" : "Start agy's live call (/voice)"}
+          >
+            <span className="live-dot" aria-hidden />
+            {mic.live ? "Live voice: on" : "Live voice: off"}
+          </button>
+        )}
+        {standard && on && (
           <button className={`tool-button${showTerm ? " is-on" : ""}`} onClick={() => setShowTerm((v) => !v)}>
             {showTerm ? "Hide terminal" : "Show terminal"}
           </button>

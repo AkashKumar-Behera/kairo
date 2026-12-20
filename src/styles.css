@@ -418,3 +418,12 @@ html.glass, html.glass body, html.glass #root { background: transparent !importa
 }
 .kglow-dot { width: 8px; height: 8px; border-radius: 50%; background: #6f9bff; animation: kg-breathe 1.2s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .kglow::before, .kglow::after, .kglow-dot { animation: none; } }
+
+/* Standard mode: agy's live call on/off */
+.live-toggle { display: inline-flex; align-items: center; gap: 7px; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+.live-toggle.is-live { border-color: var(--on); color: #fff; background: rgba(143, 179, 154, 0.14); }
+.live-toggle.is-live .live-dot { background: #5fd38a; box-shadow: 0 0 0 0 rgba(95, 211, 138, 0.6); animation: live-ping 1.4s ease-out infinite; }
+.live-toggle:disabled { opacity: 0.5; cursor: default; }
+@keyframes live-ping { to { box-shadow: 0 0 0 7px rgba(95, 211, 138, 0); } }
+@media (prefers-reduced-motion: reduce) { .live-toggle.is-live .live-dot { animation: none; } }
