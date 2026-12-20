@@ -128,3 +128,22 @@ export function Cursor() {
     </div>
   );
 }
+
+/** A glowing frame round the screen while Kairo works on it (tool calls, browser steps). Click-through. */
+export function Glow() {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const off = listen<boolean>("glow", (e) => setOn(e.payload));
+    return () => {
+      off.then((f) => f());
+    };
+  }, []);
+  return (
+    <div className={`kglow${on ? " is-on" : ""}`} aria-hidden>
+      <span className="kglow-tag">
+        <span className="kglow-dot" />
+        Kairo is working
+      </span>
+    </div>
+  );
+}

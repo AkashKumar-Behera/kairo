@@ -391,3 +391,30 @@ html.glass, html.glass body, html.glass #root { background: transparent !importa
   .logo-ring, .logo-wave, .logo-core, .dots i, .caret, .term-cursor, .mic-on::after { animation: none; }
   .row-you, .row-kairo, .row-action, .row-notice, .row-panel, .term { animation: none; }
 }
+
+/* "Kairo is working" glow: a soft animated frame round the whole screen (click-through window) */
+.kglow { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.4s ease; }
+.kglow.is-on { opacity: 1; }
+.kglow::before {
+  content: ""; position: absolute; inset: 0; padding: 5px;
+  background: conic-gradient(from var(--kg-angle, 0deg), #4f8cff, #8f6bff, #e0679f, #f0a35c, #4fc7ff, #4f8cff);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: kg-turn 4s linear infinite;
+}
+.kglow::after {
+  content: ""; position: absolute; inset: 0;
+  box-shadow: inset 0 0 34px 8px rgba(90, 140, 255, 0.65), inset 0 0 90px 18px rgba(170, 110, 255, 0.28);
+  animation: kg-breathe 2.4s ease-in-out infinite;
+}
+@property --kg-angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
+@keyframes kg-turn { to { --kg-angle: 360deg; } }
+@keyframes kg-breathe { 50% { opacity: 0.55; } }
+.kglow-tag {
+  position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px;
+  background: rgba(16, 18, 28, 0.86); color: #e8ecff; font: 600 12.5px/1 "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  border: 1px solid rgba(120, 150, 255, 0.45); box-shadow: 0 4px 18px rgba(60, 90, 255, 0.35);
+}
+.kglow-dot { width: 8px; height: 8px; border-radius: 50%; background: #6f9bff; animation: kg-breathe 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .kglow::before, .kglow::after, .kglow-dot { animation: none; } }

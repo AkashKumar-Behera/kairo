@@ -52,6 +52,8 @@ pub struct Settings {
     pub parallel_agents: bool,
     /// Show mode: Kairo's own cursor glides to each button before it is pressed (~0.5 s per step).
     pub show_mode: bool,
+    /// A glowing frame around the screen while Kairo works on it (browser agent style).
+    pub work_glow: bool,
     /// Where Kairo opens apps and sites: "main" or "second" (the second monitor, e.g. a virtual display).
     pub work_display: String,
 }
@@ -79,6 +81,7 @@ impl Default for Settings {
             reply_language: "hinglish".into(),
             parallel_agents: true,
             show_mode: false,
+            work_glow: true,
             work_display: "main".into(),
         }
     }

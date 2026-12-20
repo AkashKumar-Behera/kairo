@@ -86,6 +86,10 @@ export default function SettingsView({ settings, session, adminHelper, diaryEntr
           Show Kairo's cursor moving to each button before pressing it
         </Toggle>
         <p className="help">About half a second slower per step. Your own mouse is not moved.</p>
+        <Toggle checked={settings.work_glow} onChange={(v) => set("work_glow", v)}>
+          Glow round the screen while Kairo is working
+        </Toggle>
+        <p className="help">A coloured frame, like a browser agent's, so you can see when Kairo is using the screen.</p>
         <select className="select" value={settings.work_display} onChange={(e) => set("work_display", e.target.value as Settings["work_display"])}>
           <option value="main">Open apps on the main display</option>
           <option value="second">Open apps on the second display (if one is connected)</option>

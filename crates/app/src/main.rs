@@ -119,6 +119,7 @@ fn kairo_status(st: State<AppState>) -> Status {
 fn save_settings(st: State<AppState>, settings: Settings) -> Result<(), String> {
     settings.save(&st.settings_path)?;
     apply_display(&settings);
+    GLOW_ON.store(settings.work_glow, std::sync::atomic::Ordering::Relaxed);
     st.session.set_settings(settings);
     Ok(())
 }
@@ -444,6 +445,55 @@ fn show_cursor(app: &tauri::AppHandle, x: i32, y: i32) {
     std::thread::sleep(std::time::Duration::from_millis(if first { 700 } else { 520 }));
 }
 
+static GLOW_SEEN: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+static GLOW_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// "Kairo is at work" glow: a click-through, glowing frame around the monitor Kairo works on, like a browser agent's
+/// border. Each call keeps it up; ~2.5 s after the last tool call it fades out.
+fn glow_pulse(app: &tauri::AppHandle) {
+    if !GLOW_ON.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    let Some(g) = app.get_webview_window("glow") else { return };
+    let first = GLOW_SEEN.lock().unwrap().replace(std::time::Instant::now()).is_none();
+    if !first {
+        return;
+    }
+    let [l, t, r, b] = kairo_mcp_laptop::show::work_monitor()
+        .or_else(|| kairo_mcp_laptop::show::monitors().first().copied())
+        .unwrap_or([0, 0, 1920, 1080]);
+    let _ = g.set_position(tauri::PhysicalPosition::new(l, t));
+    let _ = g.set_size(tauri::PhysicalSize::new((r - l) as u32, (b - t) as u32));
+    let _ = g.show();
+    let _ = g.set_ignore_cursor_events(true);
+    let _ = app.emit_to("glow", "glow", true);
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let mut seen = GLOW_SEEN.lock().unwrap();
+        if seen.is_some_and(|t| t.elapsed() > std::time::Duration::from_millis(2500)) {
+            *seen = None;
+            drop(seen);
+            let _ = app.emit_to("glow", "glow", false);
+            std::thread::sleep(std::time::Duration::from_millis(450)); // let the fade finish
+            if GLOW_SEEN.lock().unwrap().is_none()
+                && let Some(g) = app.get_webview_window("glow")
+            {
+                let _ = g.hide();
+            }
+            break;
+        }
+    });
+}
+
+/// True when the CLI's newest lines show a browser (Playwright) tool at work.
+fn browser_tool_on_screen(screen: &str) -> bool {
+    screen.lines().rev().filter(|l| !l.trim().is_empty()).take(8).any(|l| {
+        let l = l.to_ascii_lowercase();
+        l.contains("playwright") || l.contains("browser_")
+    })
+}
+
 /// Covers the whole desktop (all monitors) for the numbers; tells the page where its origin is.
 fn show_overlay(app: &tauri::AppHandle, on: bool) {
     let Some(o) = app.get_webview_window("overlay") else { return };
@@ -558,7 +608,14 @@ fn main() {
             // KAIRO_TRACE=1 prints every UI event to stderr (used by the end-to-end test scripts).
             let trace = std::env::var_os("KAIRO_TRACE").is_some();
             let bubble_handle = app.handle().clone();
+            let glow_handle = app.handle().clone();
             let emit: Emit = Arc::new(move |e: UiEvent| {
+                match &e {
+                    UiEvent::Action { .. } => glow_pulse(&glow_handle),
+                    UiEvent::Status { phase, .. } if *phase == "acting" => glow_pulse(&glow_handle),
+                    UiEvent::Terminal { text } if browser_tool_on_screen(text) => glow_pulse(&glow_handle),
+                    _ => {}
+                }
                 if let UiEvent::Session { state, .. } = &e {
                     SESSION_ON.store(*state == "on" || *state == "starting", std::sync::atomic::Ordering::Relaxed);
                     update_bubble(&bubble_handle);
@@ -575,7 +632,12 @@ fn main() {
             let h = hub.clone();
             kairo_mcp_laptop::control::set_local_handler(move |v| h.handle(v));
             let h = hub.clone();
+            let glow_pipe = app.handle().clone();
             pipe::serve(Arc::new(move |mut v| {
+                // agy calling a kairo-laptop tool (Standard mode included); not for questions or settings reads
+                if matches!(v["type"].as_str(), Some("did" | "call")) {
+                    glow_pulse(&glow_pipe);
+                }
                 v["via"] = json!("pipe");
                 h.handle(v)
             }));
@@ -584,6 +646,8 @@ fn main() {
             make_glass(app, "bubble", "bubble")?;
             make_glass(app, "overlay", "overlay")?;
             make_glass(app, "cursor", "cursor")?;
+            make_glass(app, "glow", "glow")?;
+            GLOW_ON.store(hub.settings().work_glow, std::sync::atomic::Ordering::Relaxed);
             apply_display(&hub.settings());
             {
                 let ah = app.handle().clone();

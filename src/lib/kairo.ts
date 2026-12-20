@@ -26,6 +26,7 @@ export interface Settings {
   reply_language: "hinglish" | "english" | "hindi";
   parallel_agents: boolean;
   show_mode: boolean;
+  work_glow: boolean;
   work_display: "main" | "second";
 }
 
@@ -143,6 +144,7 @@ const browserStatus: Status = {
     reply_language: "hinglish",
     parallel_agents: true,
     show_mode: false,
+    work_glow: true,
     work_display: "main",
   },
 };
