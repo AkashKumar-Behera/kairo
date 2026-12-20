@@ -9,6 +9,7 @@ members = [
     "crates/vision",
     "crates/agyterm",
     "crates/admin",
+    "crates/remote",
 ]
 
 [workspace.package]
@@ -26,6 +27,7 @@ kairo-mcp-browser = { path = "crates/mcp-browser" }
 kairo-vision = { path = "crates/vision" }
 kairo-mcp-laptop = { path = "crates/mcp-laptop" }
 kairo-agyterm = { path = "crates/agyterm" }
+kairo-remote = { path = "crates/remote" }
 
 [profile.release]
 codegen-units = 1

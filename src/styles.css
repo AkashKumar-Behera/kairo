@@ -468,3 +468,9 @@ html.glass, html.glass body, html.glass #root { background: transparent !importa
 .duplex-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
 .duplex.is-on { color: #c9f5d8; border-color: #5fd38a; background: rgba(95, 211, 138, 0.12); }
 .duplex.is-on .duplex-dot { background: #5fd38a; }
+
+/* Settings → Remote */
+.remote { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.remote-link { display: flex; align-items: center; gap: 8px; }
+.remote-link code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.05); }
+.remote > .button { align-self: flex-start; }

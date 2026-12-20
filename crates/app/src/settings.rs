@@ -59,6 +59,10 @@ pub struct Settings {
     pub work_glow: bool,
     /// Where Kairo opens apps and sites: "main" or "second" (the second monitor, e.g. a virtual display).
     pub work_display: String,
+    /// Kairo Remote: serve the chat and the live screen to the owner's other devices over Tailscale. Off by default.
+    pub remote: bool,
+    /// The pairing token remote pages must show (made when Remote is first switched on; never shown in logs).
+    pub remote_token: String,
 }
 
 impl Default for Settings {
@@ -86,6 +90,8 @@ impl Default for Settings {
             show_mode: false,
             work_glow: true,
             work_display: "main".into(),
+            remote: false,
+            remote_token: String::new(),
         }
     }
 }

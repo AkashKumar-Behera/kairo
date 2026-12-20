@@ -24,6 +24,7 @@ kairo-mcp-browser.workspace = true
 kairo-vision.workspace = true
 kairo-mcp-laptop.workspace = true
 kairo-agyterm.workspace = true
+kairo-remote.workspace = true
 rusqlite = { version = "0.32", features = ["bundled"] }
 
 [target.'cfg(windows)'.dependencies]

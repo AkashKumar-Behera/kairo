@@ -28,6 +28,15 @@ export interface Settings {
   show_mode: boolean;
   work_glow: boolean;
   work_display: "main" | "second";
+  remote: boolean;
+  remote_token?: string;
+}
+
+export interface RemoteStatus {
+  on: boolean;
+  links: string[];
+  viewers: number;
+  tailscale: string[];
 }
 
 export interface Account {
@@ -145,6 +154,7 @@ const browserStatus: Status = {
     parallel_agents: true,
     show_mode: false,
     work_glow: true,
+    remote: false,
     work_display: "main",
   },
 };
@@ -172,6 +182,8 @@ export const kairo = {
   undo: () => call<string>("undo_last", undefined, ""),
   overlayHide: () => call<void>("overlay_hide"),
   installAdmin: () => call<string>("install_admin_helper", undefined, ""),
+  remoteStatus: () => call<RemoteStatus>("remote_status", undefined, { on: false, links: [], viewers: 0, tailscale: [] }),
+  remoteNewLink: () => call<RemoteStatus>("remote_new_link", undefined, { on: false, links: [], viewers: 0, tailscale: [] }),
   accounts: () => call<AccountStatus[]>("accounts_list", undefined, []),
   accountUsage: (id: string) => call<UsageBar[]>("account_usage", { id }, []),
   accountConnect: (label: string) => call<Settings>("account_connect", { label }),

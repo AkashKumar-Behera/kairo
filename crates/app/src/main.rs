@@ -116,12 +116,84 @@ fn kairo_status(st: State<AppState>) -> Status {
 }
 
 #[tauri::command]
-fn save_settings(st: State<AppState>, settings: Settings) -> Result<(), String> {
+fn save_settings(st: State<AppState>, mut settings: Settings) -> Result<(), String> {
+    // the page never holds the token: keep the stored one
+    if settings.remote_token.is_empty() {
+        settings.remote_token = st.session.settings().remote_token;
+    }
+    if settings.remote && settings.remote_token.is_empty() {
+        settings.remote_token = kairo_remote::new_token();
+    }
     settings.save(&st.settings_path)?;
+    apply_remote(&st.session, &settings);
     apply_display(&settings);
     GLOW_ON.store(settings.work_glow, std::sync::atomic::Ordering::Relaxed);
     st.session.set_settings(settings);
     Ok(())
+}
+
+// ---- Kairo Remote (Phase 3.75) -------------------------------------------------------------------------------
+
+static REMOTE: std::sync::Mutex<Option<kairo_remote::Remote>> = std::sync::Mutex::new(None);
+
+/// Starts or stops the remote server to match Settings.
+fn apply_remote(session: &Session, s: &Settings) {
+    let mut r = REMOTE.lock().unwrap();
+    if !s.remote {
+        if let Some(old) = r.take() {
+            old.stop();
+        }
+        return;
+    }
+    if r.is_some() {
+        return;
+    }
+    let sess = session.clone();
+    let cfg = kairo_remote::Config {
+        port: kairo_remote::DEFAULT_PORT,
+        token: s.remote_token.clone(),
+        on_text: Arc::new(move |text: String| {
+            let _ = sess.send_text(&text);
+        }),
+    };
+    match kairo_remote::Remote::start(cfg) {
+        Ok(rem) => *r = Some(rem),
+        Err(e) => eprintln!("[kairo] remote: {e}"),
+    }
+}
+
+#[derive(Serialize)]
+struct RemoteStatus {
+    on: bool,
+    links: Vec<String>,
+    viewers: usize,
+    tailscale: Vec<String>,
+}
+
+#[tauri::command]
+fn remote_status() -> RemoteStatus {
+    let r = REMOTE.lock().unwrap();
+    RemoteStatus {
+        on: r.is_some(),
+        links: r.as_ref().map(|x| x.links.clone()).unwrap_or_default(),
+        viewers: r.as_ref().map(|x| x.viewers()).unwrap_or(0),
+        tailscale: kairo_remote::tailscale_addresses().iter().map(|a| a.to_string()).collect(),
+    }
+}
+
+/// A new pairing token: old links stop working at once.
+#[tauri::command]
+fn remote_new_link(st: State<AppState>) -> Result<RemoteStatus, String> {
+    let mut s = st.session.settings();
+    s.remote_token = kairo_remote::new_token();
+    s.save(&st.settings_path)?;
+    st.session.set_settings(s.clone());
+    if let Some(old) = REMOTE.lock().unwrap().take() {
+        old.stop();
+    }
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    apply_remote(&st.session, &s);
+    Ok(remote_status())
 }
 
 // ---- Accounts ------------------------------------------------------------------------------------------------
@@ -637,6 +709,18 @@ fn main() {
                 if trace && !matches!(e, UiEvent::Level { .. } | UiEvent::Terminal { .. }) {
                     eprintln!("[kairo] {}", serde_json::to_string(&e).unwrap_or_default());
                 }
+                if matches!(
+                    e,
+                    UiEvent::Transcript { is_final: true, .. }
+                        | UiEvent::Reply { .. }
+                        | UiEvent::Mirror { .. }
+                        | UiEvent::Action { .. }
+                        | UiEvent::Notice { .. }
+                        | UiEvent::Session { .. }
+                ) && let Some(r) = REMOTE.lock().unwrap().as_ref()
+                {
+                    r.send(&serde_json::to_value(&e).unwrap_or_default());
+                }
                 let _ = handle.emit("kairo", e);
             });
 
@@ -691,6 +775,7 @@ fn main() {
             refresh_file_index(ws, emit.clone());
 
             let session = Session::new(hub, emit, stop);
+            apply_remote(&session, &session.settings());
             // KAIRO_AUTOSTART=1 starts a session as soon as the app opens.
             if std::env::var_os("KAIRO_AUTOSTART").is_some() {
                 session.start();
@@ -734,6 +819,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             kairo_status,
             save_settings,
+            remote_status,
+            remote_new_link,
             list_mics,
             session_toggle,
             session_stop,

@@ -1,0 +1,29 @@
+[package]
+name = "kairo-remote"
+description = "Kairo Remote: a page served over Tailscale with chat and the laptop's live screen (WebRTC, H.264)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "macros"] }
+axum = { version = "0.8", features = ["ws"] }
+futures-util = "0.3"
+webrtc = "0.21"
+rtc = { version = "0.21", default-features = false }
+async-trait = "0.1"
+bytes = "1"
+openh264 = "0.9"
+if-addrs = "0.16"
+getrandom = "0.3"
+kairo-mcp-laptop.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+xcap = "0.10"
+enigo = "0.6"

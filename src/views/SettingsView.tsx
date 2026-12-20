@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { kairo, type SessionState, type Settings } from "../lib/kairo";
+import { kairo, type RemoteStatus, type SessionState, type Settings } from "../lib/kairo";
 
 interface Props {
   settings: Settings;
@@ -97,6 +97,13 @@ export default function SettingsView({ settings, session, adminHelper, diaryEntr
         <p className="help">With a second or virtual display, Kairo works there and your laptop screen stays yours.</p>
       </Field>
 
+      <Field label="Remote (iPad, Mac, browser)">
+        <Toggle checked={settings.remote} onChange={(v) => set("remote", v)}>
+          Use Kairo and see this screen from your other devices
+        </Toggle>
+        <RemotePanel on={settings.remote} />
+      </Field>
+
       <Field label="Reply language">
         <select className="select" value={settings.reply_language} onChange={(e) => set("reply_language", e.target.value as Settings["reply_language"])}>
           <option value="hinglish">Hinglish · Hindi + English in Roman letters</option>
@@ -191,6 +198,39 @@ export default function SettingsView({ settings, session, adminHelper, diaryEntr
         <input className="text-input" value={settings.workspace} onChange={(e) => set("workspace", e.target.value)} spellCheck={false} />
         <p className="help">Holds AGENTS.md, skills, memory and the models folder. The brain runs here.</p>
       </Field>
+    </div>
+  );
+}
+
+/** Links for Kairo Remote. Only devices on your Tailscale network can open them, and only with the token in the link. */
+function RemotePanel({ on }: { on: boolean }) {
+  const [st, setSt] = useState<RemoteStatus | null>(null);
+  const [copied, setCopied] = useState("");
+  useEffect(() => {
+    let live = true;
+    const tick = () => kairo.remoteStatus().then((s) => live && setSt(s));
+    tick();
+    const t = setInterval(tick, 3000);
+    return () => { live = false; clearInterval(t); };
+  }, [on]);
+  if (!on) {
+    return <p className="help">Kairo serves a page with your chat and this laptop's live screen. Open it in Safari on the iPad or a browser on the Mac. Needs Tailscale on both devices.</p>;
+  }
+  if (!st) return null;
+  const ts = st.links.filter((l) => !l.includes("127.0.0.1"));
+  const copy = (l: string) => navigator.clipboard.writeText(l).then(() => { setCopied(l); setTimeout(() => setCopied(""), 1500); });
+  return (
+    <div className="remote">
+      {!st.on && <p className="help">Starting…</p>}
+      {st.on && st.tailscale.length === 0 && <p className="help">Tailscale is not running on this laptop, so only this laptop can open the page. Start Tailscale, then switch Remote off and on.</p>}
+      {ts.map((l) => (
+        <div className="remote-link" key={l}>
+          <code>{l.replace(/#t=.*/, "#t=•••")}</code>
+          <button className="button" onClick={() => copy(l)}>{copied === l ? "Copied" : "Copy link"}</button>
+        </div>
+      ))}
+      {st.on && <p className="help">{st.viewers ? `${st.viewers} device${st.viewers > 1 ? "s" : ""} connected.` : "No device connected."} Treat the link like a password: it can control this laptop.</p>}
+      {st.on && <button className="button" onClick={() => kairo.remoteNewLink().then(setSt)}>New link (old links stop working)</button>}
     </div>
   );
 }
