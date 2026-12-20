@@ -505,6 +505,7 @@ fn stem(path: &str) -> String {
     std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
+#[cfg(windows)]
 /// Does this window belong to `app`? Exact program file when known, else the app's name in the title / program.
 pub fn window_is(app: &App, w: &crate::win::Win) -> bool {
     if !app.exe.is_empty() && !w.exe.is_empty() {
@@ -515,6 +516,7 @@ pub fn window_is(app: &App, w: &crate::win::Win) -> bool {
     w.title.to_lowercase().contains(&main) || w.exe_stem().contains(&main)
 }
 
+#[cfg(windows)]
 /// Opens an app, or brings it to the front if it is already open; then checks its window really is in front.
 /// The Ok text is what Kairo tells the owner; it is only returned once the window was seen in front.
 pub fn open_app(app: &App) -> Result<String, String> {
@@ -543,6 +545,7 @@ pub fn open_app(app: &App) -> Result<String, String> {
     Ok(format!("Opened {}; its window is in front.", app.name))
 }
 
+#[cfg(windows)]
 /// Opens a web address in the default browser, then brings that browser window to the front.
 pub fn open_url(url: &str) -> Result<String, String> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
@@ -569,6 +572,16 @@ pub fn open_url(url: &str) -> Result<String, String> {
         }
         None => Err(format!("Asked Windows to open {url}, but no browser window appeared within 8 s.")),
     }
+}
+
+#[cfg(not(windows))]
+pub fn open_app(app: &App) -> Result<String, String> {
+    Err(format!("Opening {} works on Windows only for now.", app.name))
+}
+
+#[cfg(not(windows))]
+pub fn open_url(url: &str) -> Result<String, String> {
+    Err(format!("Opening {url} works on Windows only for now."))
 }
 
 /// No console window flashes up for helper processes.

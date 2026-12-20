@@ -1,0 +1,28 @@
+name: Mac app (DMG)
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["remote/ios/**", "**.md", ".github/workflows/ipad.yml"]
+  workflow_dispatch:
+
+jobs:
+  dmg:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - name: Build universal DMG (unsigned)
+        run: npx tauri build --target universal-apple-darwin --bundles dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kairo-mac-dmg
+          path: target/universal-apple-darwin/release/bundle/dmg/*.dmg

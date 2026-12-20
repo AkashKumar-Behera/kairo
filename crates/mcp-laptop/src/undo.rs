@@ -20,6 +20,12 @@ pub fn describe(u: &Value) -> String {
     }
 }
 
+#[cfg(not(windows))]
+pub fn apply(u: &Value) -> Result<String, String> {
+    Err(format!("Undo works on Windows only for now ({}).", describe(u)))
+}
+
+#[cfg(windows)]
 pub fn apply(u: &Value) -> Result<String, String> {
     match u["kind"].as_str().unwrap_or("") {
         "volume" => crate::system::set_volume(u["level"].as_u64().unwrap_or(50) as u32).map(|v| format!("Volume is back to {}.", v.level)),

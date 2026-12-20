@@ -1,0 +1,33 @@
+name: iPad client
+
+on:
+  push:
+    branches: [main]
+    paths: ["remote/ios/**", ".github/workflows/ipad.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          cd remote/ios && xcodegen generate
+      - name: Build (unsigned)
+        run: |
+          cd remote/ios
+          xcodebuild -project KairoRemote.xcodeproj -scheme KairoRemote -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package unsigned .ipa
+        run: |
+          cd remote/ios
+          mkdir -p Payload
+          cp -R "build/Build/Products/Release-iphoneos/Kairo Remote.app" Payload/
+          zip -qr KairoRemote-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KairoRemote-unsigned-ipa
+          path: remote/ios/KairoRemote-unsigned.ipa

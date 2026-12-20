@@ -1,0 +1,21 @@
+name: KairoRemote
+options:
+  bundleIdPrefix: dev.kairo
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  KairoRemote:
+    type: application
+    platform: iOS
+    sources: [KairoRemote]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.kairo.remote
+        PRODUCT_NAME: Kairo Remote
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        SWIFT_VERSION: "5.0"
