@@ -316,6 +316,14 @@ check no image file appears on disk during a session; install the NSIS build on 
 
 ### Phase 3.75 — Kairo Remote: use Kairo from the iPad, Mac or another PC (owner's idea, 20 Dec 2026)
 
+**Started 20 Dec 2026:**
+- [x] Public GitHub repo: https://github.com/AkashKumar-Behera/kairo
+- [x] Empty iPad client (`remote/ios`, SwiftUI + XcodeGen); GitHub Actions builds an unsigned `.ipa` (needs signing to install)
+- [x] Mac DMG (universal, unsigned) built by GitHub Actions; screen reading, numbering, undo and opening apps say
+      "Windows only for now" on the Mac
+- [ ] Connect the iPad/Mac client to Kairo on the laptop over the owner's private network
+- [ ] Signing for the iPad (Apple ID or developer account)
+
 Order agreed with the owner: Phase 3.5 → Phase 3.75 (Kairo Remote) → Phase 4 (vision). iPad install by sideloading
 (free Apple ID, re-install every 7 days): the owner does this already.
 

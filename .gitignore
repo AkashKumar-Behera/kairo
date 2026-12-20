@@ -31,3 +31,4 @@ memory/diary.sqlite*
 
 # generated test audio (tests/make-fixtures.ps1)
 tests/fixtures/
+dist-remote/
