@@ -321,7 +321,16 @@ check no image file appears on disk during a session; install the NSIS build on 
 - [x] Empty iPad client (`remote/ios`, SwiftUI + XcodeGen); GitHub Actions builds an unsigned `.ipa` (needs signing to install)
 - [x] Mac DMG (universal, unsigned) built by GitHub Actions; screen reading, numbering, undo and opening apps say
       "Windows only for now" on the Mac
-- [ ] Connect the iPad/Mac client to Kairo on the laptop over the owner's private network
+- [x] Kairo Remote page (`crates/remote`): Settings → Remote serves one page over Tailscale (and 127.0.0.1) with the
+      chat and the live screen (WebRTC, H.264 via OpenH264, ~20 fps at 1600 px); Control: tap = click, hold = right
+      click, drag, scroll, Mac/PC keyboard (Cmd = Ctrl); Screen n/m switches displays (virtual ones included);
+      pairing token in the link's `#`, wrong token → denied. Tested on the laptop: video, chat, denied token.
+      iPad uses Safari (no app, no 7-day signing).
+- [x] macOS host: the Mac Kairo app serves the same page (ScreenCaptureKit via xcap, input via enigo); needs Screen
+      Recording + Accessibility permission on the Mac. Built by Actions, not yet tried on a Mac.
+- [ ] Public link (Cloudflare tunnel / own domain): signalling works through a tunnel, but video needs STUN and
+      usually a TURN server (Cloudflare Realtime TURN) when not on Tailscale
+- [ ] Faster capture/encode: DXGI capture and the GPU's H.264 encoder (NVENC / Media Foundation) for 30-60 fps
 - [ ] Signing for the iPad (Apple ID or developer account)
 
 Order agreed with the owner: Phase 3.5 → Phase 3.75 (Kairo Remote) → Phase 4 (vision). iPad install by sideloading
