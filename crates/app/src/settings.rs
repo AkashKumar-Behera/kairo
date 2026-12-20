@@ -6,7 +6,10 @@ use std::path::{Path, PathBuf};
 
 pub const MODEL_ENGLISH: &str = "ggml-base.en-q5_1.bin";
 pub const MODEL_MULTILINGUAL: &str = "ggml-small-q5_1.bin";
-pub const HINGLISH_PROMPT: &str = "Chrome kholo. Volume kam karo. YouTube chalao. Notepad band karo. Haan, theek hai. Wapas karo.";
+/// Whisper large-v3-turbo (8-bit, ~830 MB file, ~1.5 GB VRAM): near large-v3 accuracy on Hinglish and brand names.
+/// Used for every speech setting when the file is in `models/`; the small models above are the fallback.
+pub const MODEL_TURBO: &str = "ggml-large-v3-turbo-q8_0.bin";
+pub const HINGLISH_PROMPT: &str = "Kairo, Chrome kholo. Cloudflare kholo. Volume kam karo. YouTube chalao. Notepad band karo. Haan, theek hai. Wapas karo.";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -105,6 +108,7 @@ impl Settings {
             "hindi" => (MODEL_MULTILINGUAL, "hi", HINGLISH_PROMPT),
             _ => (MODEL_MULTILINGUAL, "en", HINGLISH_PROMPT),
         };
+        let model = if self.models_dir().join(MODEL_TURBO).is_file() { MODEL_TURBO } else { model };
         kairo_voice::SttConfig { model_file: model.into(), language: language.into(), prompt: prompt.into(), use_gpu: self.use_gpu }
     }
 
@@ -149,11 +153,11 @@ mod tests {
 
     #[test]
     fn speech_settings_never_auto_detect_and_old_files_still_load() {
-        let s = Settings::default();
+        let s = Settings { workspace: PathBuf::from("Z:/no-such-folder"), ..Settings::default() };
         assert_eq!(s.stt().model_file, MODEL_MULTILINGUAL);
         assert_eq!(s.stt().language, "en");
         assert!(!s.stt().prompt.is_empty());
-        let e = Settings { speech: "english".into(), ..Settings::default() };
+        let e = Settings { speech: "english".into(), ..s.clone() };
         assert_eq!(e.stt().model_file, MODEL_ENGLISH);
         let h = Settings { speech: "hindi".into(), ..Settings::default() };
         assert_eq!(h.stt().language, "hi");

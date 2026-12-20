@@ -15,6 +15,7 @@ const ALWAYS: &[(&str, &str)] = &[
     ("crome", "Chrome"),
     ("krome", "Chrome"),
     ("kolo", "kholo"),
+    ("colo", "kholo"),
     ("kholdo", "khol do"),
     ("you tube", "YouTube"),
     ("insta gram", "Instagram"),
