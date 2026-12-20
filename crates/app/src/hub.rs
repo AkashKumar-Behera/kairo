@@ -226,6 +226,17 @@ impl Hub {
         }
     }
 
+    #[cfg(not(windows))]
+    pub fn screen_state(&self) -> String {
+        "Reading the screen works on Windows only for now.".into()
+    }
+
+    #[cfg(not(windows))]
+    pub fn elements(&self, _find: &str, _page: usize) -> Result<String, String> {
+        Err("Numbering the screen works on Windows only for now.".into())
+    }
+
+    #[cfg(windows)]
     pub fn screen_state(&self) -> String {
         let ws = kairo_mcp_laptop::win::list();
         let mine: Vec<_> = ws.iter().filter(|w| !is_kairo(&w.exe)).collect();
@@ -241,6 +252,7 @@ impl Hub {
     }
 
     /// Numbers the owner's front window (never Kairo's own) and shows the numbers on screen.
+    #[cfg(windows)]
     pub fn elements(&self, find: &str, page: usize) -> Result<String, String> {
         let front = kairo_mcp_laptop::win::list().into_iter().find(|w| !is_kairo(&w.exe) && !w.minimized).ok_or("no window to number")?;
         let e = kairo_mcp_laptop::uia::scan(Some(front.hwnd))?;
@@ -312,12 +324,16 @@ impl Hub {
                 let r = match v["op"].as_str().unwrap_or("") {
                     "screen_state" => Ok(self.screen_state()),
                     "elements" => self.elements(args["find"].as_str().unwrap_or(""), args["page"].as_u64().unwrap_or(1) as usize),
+                    #[cfg(windows)]
                     "press" => kairo_mcp_laptop::uia::press(args["n"].as_u64().unwrap_or(0) as usize),
+                    #[cfg(windows)]
                     "type_into" => kairo_mcp_laptop::uia::type_into(
                         args["n"].as_u64().unwrap_or(0) as usize,
                         args["text"].as_str().unwrap_or(""),
                         args["submit"].as_bool().unwrap_or(false),
                     ),
+                    #[cfg(not(windows))]
+                    "press" | "type_into" => Err("Pressing screen elements works on Windows only for now.".to_string()),
                     "code_task" => self.code_task(args),
                     "admin_task" => self.admin_task(args),
                     "undo_last" => self.undo_last(),

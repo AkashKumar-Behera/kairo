@@ -56,6 +56,11 @@ pub fn set_work_monitor(rect: Option<[i32; 4]>) {
 }
 
 /// All monitors, primary first: [left, top, right, bottom] in physical pixels.
+#[cfg(not(windows))]
+pub fn monitors() -> Vec<[i32; 4]> {
+    Vec::new()
+}
+
 #[cfg(windows)]
 pub fn monitors() -> Vec<[i32; 4]> {
     use windows_sys::Win32::Foundation::{LPARAM, RECT};
